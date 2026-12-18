@@ -1,0 +1,12 @@
+# Asset credits
+
+All third-party assets are checked in with their license texts.
+
+## Fonts
+
+- **DM Serif Display** (Regular, Italic) — Copyright 2014-2018 Adobe, 2019 Google LLC.
+  SIL Open Font License 1.1. Source: https://github.com/google/fonts/tree/main/ofl/dmserifdisplay
+- **IBM Plex Mono** (Regular, Medium, SemiBold) — Copyright 2017 IBM Corp.
+  SIL Open Font License 1.1. Source: https://github.com/google/fonts/tree/main/ofl/ibmplexmono
+
+License texts: `assets/fonts/OFL-DMSerifDisplay.txt`, `assets/fonts/OFL-IBMPlexMono.txt`.

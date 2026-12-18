@@ -2,6 +2,7 @@
 #include "nob.h"
 
 #define BUILD_DIR "build/"
+#define ASSETS_DIR "assets"
 #define RAYLIB_DIR "vendor/raylib"
 
 #if defined(_WIN32)
@@ -17,6 +18,15 @@ static const char *client_sources[] = {
 static void usage(const char *program)
 {
     nob_log(NOB_INFO, "Usage: %s [build|run|release|help]", program);
+}
+
+static bool stage_assets(const char *exe_dir)
+{
+    const char *destination = nob_temp_sprintf("%sassets", exe_dir);
+    int exists = nob_file_exists(destination);
+    if (exists < 0) return false;
+    if (exists && !nob_delete_directory_recursively(destination)) return false;
+    return nob_copy_directory_recursively(ASSETS_DIR, destination);
 }
 
 static bool build_client(bool release)
@@ -57,7 +67,7 @@ static bool build_client(bool release)
         nob_log(NOB_INFO, "%s is up-to-date", output);
     }
 
-    return true;
+    return stage_assets(exe_dir);
 }
 
 static bool run_client(void)
