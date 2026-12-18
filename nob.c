@@ -1,0 +1,104 @@
+#define NOB_IMPLEMENTATION
+#include "nob.h"
+
+#define BUILD_DIR "build/"
+#define RAYLIB_DIR "vendor/raylib"
+
+#if defined(_WIN32)
+#define EXE_EXT ".exe"
+#else
+#define EXE_EXT ""
+#endif
+
+static const char *client_sources[] = {
+    "src/main.c",
+};
+
+static void usage(const char *program)
+{
+    nob_log(NOB_INFO, "Usage: %s [build|run|release|help]", program);
+}
+
+static bool build_client(bool release)
+{
+    const char *exe_dir = release ? BUILD_DIR "release/" : BUILD_DIR "debug/";
+    const char *output = nob_temp_sprintf("%schess%s", exe_dir, EXE_EXT);
+    if (!nob_mkdir_if_not_exists(exe_dir)) return false;
+
+    int rebuild_is_needed = nob_needs_rebuild(output, client_sources, NOB_ARRAY_LEN(client_sources));
+    if (rebuild_is_needed < 0) return false;
+
+    if (rebuild_is_needed) {
+        Nob_Cmd cmd = {0};
+        nob_cc(&cmd);
+        nob_cmd_append(&cmd,
+            "-std=c11",
+            "-Wall", "-Wextra", "-Wpedantic", "-Wshadow", "-Wconversion",
+            "-Wstrict-prototypes", "-Wmissing-prototypes",
+            "-Isrc",
+            "-I" RAYLIB_DIR "/include",
+            release ? "-O2" : "-O0",
+            release ? "-DNDEBUG" : "-DCHESS_DEBUG",
+            "-g3");
+        if (!release) nob_cmd_append(&cmd, "-DDEBUG");
+        nob_cc_output(&cmd, output);
+        nob_cc_inputs(&cmd, client_sources[0]);
+        for (size_t i = 1; i < NOB_ARRAY_LEN(client_sources); ++i) {
+            nob_cmd_append(&cmd, client_sources[i]);
+        }
+        nob_cmd_append(&cmd, "-L" RAYLIB_DIR "/lib", "-lraylib");
+#if defined(_WIN32)
+        nob_cmd_append(&cmd, "-lopengl32", "-lgdi32", "-lwinmm");
+#else
+        nob_cmd_append(&cmd, "-lm", "-lpthread", "-ldl");
+#endif
+        if (!nob_cmd_run(&cmd)) return false;
+    } else {
+        nob_log(NOB_INFO, "%s is up-to-date", output);
+    }
+
+    return true;
+}
+
+static bool run_client(void)
+{
+    Nob_Cmd cmd = {0};
+    nob_cmd_append(&cmd, BUILD_DIR "debug/chess" EXE_EXT);
+    return nob_cmd_run(&cmd);
+}
+
+int main(int argc, char **argv)
+{
+    NOB_GO_REBUILD_URSELF_PLUS(argc, argv, "nob.h");
+
+    const char *program = nob_shift_args(&argc, &argv);
+    const char *command = argc > 0 ? nob_shift_args(&argc, &argv) : "build";
+
+    if (strcmp(command, "help") == 0 || strcmp(command, "--help") == 0) {
+        usage(program);
+        return 0;
+    }
+
+    if (!nob_mkdir_if_not_exists(BUILD_DIR)) return 1;
+
+    if (strcmp(command, "build") == 0) {
+        return build_client(false) ? 0 : 1;
+    }
+    if (strcmp(command, "release") == 0) {
+        return build_client(true) ? 0 : 1;
+    }
+    if (strcmp(command, "run") == 0) {
+        if (!build_client(false)) return 1;
+        return run_client() ? 0 : 1;
+    }
+    if (strcmp(command, "clean") == 0) {
+        if (nob_file_exists(BUILD_DIR) == 1) {
+            if (!nob_delete_directory_recursively(BUILD_DIR)) return 1;
+        }
+        return 0;
+    }
+
+    nob_log(NOB_ERROR, "Unknown command: %s", command);
+    usage(program);
+    return 1;
+}

@@ -1,0 +1,11 @@
+# Build outputs
+/build/
+/nob
+/nob.exe
+
+# Editor and OS noise
+.vscode/
+.idea/
+*.swp
+Thumbs.db
+desktop.ini
