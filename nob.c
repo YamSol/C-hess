@@ -13,6 +13,20 @@
 
 static const char *client_sources[] = {
     "src/main.c",
+    "src/app.c",
+    "src/ui/ui.c",
+    "src/ui/assets.c",
+};
+
+static const char *client_inputs[] = {
+    "src/main.c",
+    "src/app.c",
+    "src/app.h",
+    "src/ui/ui.c",
+    "src/ui/ui.h",
+    "src/ui/assets.c",
+    "src/ui/assets.h",
+    "src/ui/theme.h",
 };
 
 static void usage(const char *program)
@@ -35,7 +49,7 @@ static bool build_client(bool release)
     const char *output = nob_temp_sprintf("%schess%s", exe_dir, EXE_EXT);
     if (!nob_mkdir_if_not_exists(exe_dir)) return false;
 
-    int rebuild_is_needed = nob_needs_rebuild(output, client_sources, NOB_ARRAY_LEN(client_sources));
+    int rebuild_is_needed = nob_needs_rebuild(output, client_inputs, NOB_ARRAY_LEN(client_inputs));
     if (rebuild_is_needed < 0) return false;
 
     if (rebuild_is_needed) {
@@ -52,9 +66,8 @@ static bool build_client(bool release)
             "-g3");
         if (!release) nob_cmd_append(&cmd, "-DDEBUG");
         nob_cc_output(&cmd, output);
-        nob_cc_inputs(&cmd, client_sources[0]);
-        for (size_t i = 1; i < NOB_ARRAY_LEN(client_sources); ++i) {
-            nob_cmd_append(&cmd, client_sources[i]);
+        for (size_t i = 0; i < NOB_ARRAY_LEN(client_sources); ++i) {
+            nob_cc_inputs(&cmd, client_sources[i]);
         }
         nob_cmd_append(&cmd, "-L" RAYLIB_DIR "/lib", "-lraylib");
 #if defined(_WIN32)
