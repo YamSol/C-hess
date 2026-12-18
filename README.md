@@ -7,8 +7,9 @@ sage, editorial serif display type, and monospaced notation.
 
 ## Status
 
-The repository currently contains the build foundation and the Match Sheet menu
-shell. The rules core, online relay, and playable table are the next milestones.
+The repository currently contains the build foundation, the Match Sheet menu
+shell, and the first rules types with a headless test harness. Legal move
+generation, the online relay, and the playable table are the next milestones.
 See [docs/architecture.md](docs/architecture.md).
 
 ## Build
@@ -25,7 +26,7 @@ From the repository root, in the w64devkit shell (or with its `bin/` on `PATH`):
 make run        # build debug and launch the menu shell
 make            # build debug
 make release    # build optimized
-make test       # build and run headless tests (once the test target lands)
+make test       # build and run headless tests
 make clean      # remove build/
 ```
 
@@ -50,7 +51,7 @@ src/relay/     thin room-code rendezvous and relay server (planned)
 src/protocol/  bounded frame codec shared by client and relay (planned)
 src/ui/        raylib rendering, assets, layout, input polling
 src/app.c      screen and interaction state machine
-tests/         headless tests, no raylib link (planned)
+tests/         headless tests, no raylib link
 assets/        fonts now; pieces later
 vendor/        pinned raylib 6.2 headers and static library
 ```

@@ -29,9 +29,55 @@ static const char *client_inputs[] = {
     "src/ui/theme.h",
 };
 
+static const char *test_sources[] = {
+    "tests/test_main.c",
+};
+
+static const char *test_inputs[] = {
+    "tests/test.h",
+    "tests/test_main.c",
+    "src/chess/chess.h",
+    "src/chess/types.h",
+};
+
 static void usage(const char *program)
 {
-    nob_log(NOB_INFO, "Usage: %s [build|run|release|help]", program);
+    nob_log(NOB_INFO, "Usage: %s [build|run|test|release|clean|help]", program);
+}
+
+static void add_common_flags(Nob_Cmd *cmd, bool release)
+{
+    nob_cmd_append(cmd,
+        "-std=c11",
+        "-Wall", "-Wextra", "-Wpedantic", "-Wshadow", "-Wconversion",
+        "-Wstrict-prototypes", "-Wmissing-prototypes",
+        "-Isrc");
+    if (release) {
+        nob_cmd_append(cmd, "-O2", "-DNDEBUG");
+    } else {
+        nob_cmd_append(cmd, "-O0", "-g3", "-DCHESS_DEBUG");
+    }
+}
+
+static bool compile_sources(const char *output, const char *const *sources, size_t source_count, bool release, bool link_raylib)
+{
+    Nob_Cmd cmd = {0};
+    nob_cc(&cmd);
+    add_common_flags(&cmd, release);
+    if (link_raylib) nob_cmd_append(&cmd, "-I" RAYLIB_DIR "/include");
+    nob_cc_output(&cmd, output);
+    for (size_t i = 0; i < source_count; ++i) {
+        nob_cc_inputs(&cmd, sources[i]);
+    }
+    if (link_raylib) {
+        nob_cmd_append(&cmd, "-L" RAYLIB_DIR "/lib", "-lraylib");
+#if defined(_WIN32)
+        nob_cmd_append(&cmd, "-lopengl32", "-lgdi32", "-lwinmm");
+#else
+        nob_cmd_append(&cmd, "-lm", "-lpthread", "-ldl");
+#endif
+    }
+    return nob_cmd_run(&cmd);
 }
 
 static bool stage_assets(const char *exe_dir)
@@ -53,34 +99,33 @@ static bool build_client(bool release)
     if (rebuild_is_needed < 0) return false;
 
     if (rebuild_is_needed) {
-        Nob_Cmd cmd = {0};
-        nob_cc(&cmd);
-        nob_cmd_append(&cmd,
-            "-std=c11",
-            "-Wall", "-Wextra", "-Wpedantic", "-Wshadow", "-Wconversion",
-            "-Wstrict-prototypes", "-Wmissing-prototypes",
-            "-Isrc",
-            "-I" RAYLIB_DIR "/include",
-            release ? "-O2" : "-O0",
-            release ? "-DNDEBUG" : "-DCHESS_DEBUG",
-            "-g3");
-        if (!release) nob_cmd_append(&cmd, "-DDEBUG");
-        nob_cc_output(&cmd, output);
-        for (size_t i = 0; i < NOB_ARRAY_LEN(client_sources); ++i) {
-            nob_cc_inputs(&cmd, client_sources[i]);
-        }
-        nob_cmd_append(&cmd, "-L" RAYLIB_DIR "/lib", "-lraylib");
-#if defined(_WIN32)
-        nob_cmd_append(&cmd, "-lopengl32", "-lgdi32", "-lwinmm");
-#else
-        nob_cmd_append(&cmd, "-lm", "-lpthread", "-ldl");
-#endif
-        if (!nob_cmd_run(&cmd)) return false;
+        if (!compile_sources(output, client_sources, NOB_ARRAY_LEN(client_sources), release, true)) return false;
     } else {
         nob_log(NOB_INFO, "%s is up-to-date", output);
     }
 
     return stage_assets(exe_dir);
+}
+
+static bool build_tests(bool run)
+{
+    const char *output = BUILD_DIR "tests/chess_tests" EXE_EXT;
+    if (!nob_mkdir_if_not_exists(BUILD_DIR "tests/")) return false;
+
+    int rebuild_is_needed = nob_needs_rebuild(output, test_inputs, NOB_ARRAY_LEN(test_inputs));
+    if (rebuild_is_needed < 0) return false;
+
+    if (rebuild_is_needed) {
+        if (!compile_sources(output, test_sources, NOB_ARRAY_LEN(test_sources), false, false)) return false;
+    } else {
+        nob_log(NOB_INFO, "%s is up-to-date", output);
+    }
+
+    if (!run) return true;
+
+    Nob_Cmd cmd = {0};
+    nob_cmd_append(&cmd, output);
+    return nob_cmd_run(&cmd);
 }
 
 static bool run_client(void)
@@ -113,6 +158,9 @@ int main(int argc, char **argv)
     if (strcmp(command, "run") == 0) {
         if (!build_client(false)) return 1;
         return run_client() ? 0 : 1;
+    }
+    if (strcmp(command, "test") == 0) {
+        return build_tests(true) ? 0 : 1;
     }
     if (strcmp(command, "clean") == 0) {
         if (nob_file_exists(BUILD_DIR) == 1) {
