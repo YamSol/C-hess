@@ -988,10 +988,22 @@ static void draw_arrow(Vector2 from, Vector2 to, float thickness, float head_len
     if (len < 1.0f) return;
     float ux = dx / len;
     float uy = dy / len;
-    Vector2 start = {from.x + ux * 10.0f, from.y + uy * 10.0f};
-    Vector2 tip = {to.x - ux * 6.0f, to.y - uy * 6.0f};
-    DrawLineEx(start, tip, thickness, color);
-    Vector2 base = {tip.x - ux * head_len, tip.y - uy * head_len};
+
+    /* Leave a small margin inside both squares and stop the shaft at the head base. */
+    float margin = 9.0f;
+    float head = head_len;
+    if (len < margin * 2.0f + head) {
+        head = fmaxf(8.0f, len * 0.45f);
+        margin = fminf(margin, len * 0.2f);
+    }
+    Vector2 start = {from.x + ux * margin, from.y + uy * margin};
+    Vector2 tip = {to.x - ux * margin, to.y - uy * margin};
+    Vector2 base = {tip.x - ux * head, tip.y - uy * head};
+    Vector2 shaft_end = {base.x + ux * 1.5f, base.y + uy * 1.5f};
+    if ((shaft_end.x - start.x) * ux + (shaft_end.y - start.y) * uy > 0.0f) {
+        DrawLineEx(start, shaft_end, thickness, color);
+    }
+
     Vector2 left = {base.x - uy * head_w * 0.5f, base.y + ux * head_w * 0.5f};
     Vector2 right = {base.x + uy * head_w * 0.5f, base.y - ux * head_w * 0.5f};
     float cross = (left.x - tip.x) * (right.y - tip.y) - (left.y - tip.y) * (right.x - tip.x);
