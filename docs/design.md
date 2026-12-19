@@ -144,9 +144,16 @@ Backend changes must keep the rules core free of raylib and keep protocol payloa
 - **Confirmed brief:** product prototype, **web** (desktop-first HTML stage as the design-reference medium), **product shell** scope, **polished** fidelity.
 - **Inputs:** `references/NOTES.md` (observed UX inventory and constraints), ten curated full-resolution frames (`01-game-active.jpg` … `10-aborted-game-panel.jpg`), and nineteen overview sheets in `references/video-overview/`.
 - **Primary prompt:** build a fixed 1280×800 dark stage that copies Lichess layout/density/controls, branded C-hess only, with Play hub, Host/Join flows, game screen, board interactions and annotations, settings flyout, game-over and disconnect states, plus `DESIGN_SPEC.md` for the C/raylib port.
-- **Expected artifacts:** `index.html`, `styles.css`, `game.css`, `js/engine.js`, `js/data.js`, `js/app.js`, bundled IBM Plex Sans/Mono woff2 files, and `DESIGN_SPEC.md`.
+- **Delivered artifacts (checked in under [`design/`](../design/README.md)):** `index.html`, `styles.css`, `game.css`, `js/engine.js`, `js/data.js`, `js/app.js`, bundled IBM Plex Sans/Mono WOFF2 files with OFL texts, `DESIGN_SPEC.md` (tokens, 1280×800 coordinates, component/interaction reference, state model, backend additions, accessibility notes, deviations), and clean 1280×800 screenshots.
 
-**Status:** generated prototype files are being finalized in OpenDesign; review screenshots, acceptance notes, and the port checklist are added below once the run is accepted.
+**Status:** the OpenDesign prototype is **delivered and in review**; it is not yet accepted as final nor ported to raylib. It exposes 36 demo states through a switcher above the fixed 1280×800 stage. OpenDesign QA loaded all 36 states in headless Chrome with zero console errors and verified the game rail against 26 game-table variants. A follow-up review fixed the captured-pieces material rows (they were dark-on-dark rather than clipped); captured pieces now use a readable monochrome palette. Known prototype limits are deliberate and recorded in `design/DESIGN_SPEC.md` §10: the opponent, clocks, chat, and relay outcomes are simulated; `Papercut` and `Classic` share vector geometry as finish variants; the prototype relay default is `127.0.0.1:4747` while the C client uses `127.0.0.1:7777`; `New opponent` routes to the Play hub and opens host side selection.
+
+| Prototype snapshot | |
+|---|---|
+| ![Play hub](../design/screenshots/home.png) | ![Active game table](../design/screenshots/game.png) |
+| ![Board annotations](../design/screenshots/annotations.png) | ![Board settings flyout](../design/screenshots/settings-board.png) |
+
+See [../design/README.md](../design/README.md) for how to run the prototype and what is real versus simulated, and [../design/DESIGN_SPEC.md](../design/DESIGN_SPEC.md) for the full handoff.
 
 ## Port plan (after design acceptance)
 

@@ -4,7 +4,11 @@
 
 C11 · raylib 6.2 · [nob.h](https://github.com/tsoding/nob.h) v3.11.0 · Windows x64
 
-> **Project status: active development.** The rules engine, protocol, relay, and host/guest session are implemented and covered by headless tests. Local and online play are wired into the raylib client. The visual layer is being redesigned around a proven Lichess-style desktop table — the earlier "Match Sheet" direction has been retired. See [Status](#status) and [Design direction](#design-direction).
+> **Project status: active development.** The rules engine, protocol, relay, and host/guest session are implemented and covered by headless tests. Local and online play are wired into the raylib client. The visual layer is being redesigned around a proven Lichess-style desktop table — the earlier "Match Sheet" direction has been retired. The approved-for-review design prototype now lives in [`design/`](design/README.md). See [Status](#status) and [Design direction](#design-direction).
+
+![C-hess redesign prototype — active game table](design/screenshots/game.png)
+
+*Design target: the OpenDesign Lichess-style prototype in [`design/`](design/README.md). The raylib port is in progress; this is not yet a screenshot of the shipping C client.*
 
 ## Contents
 
@@ -194,22 +198,23 @@ Deep dive: [docs/architecture.md](docs/architecture.md). Test matrix: [docs/test
 | Transport + framing (`src/net`) | **Done.** Non-blocking Winsock2 TCP, framed `Conn`, bounded queues |
 | Relay (`src/relay`) | **Done.** Room creation/join, opaque forwarding, peer-left, errors, expiry; 64 clients / 64 rooms |
 | Online client session (`src/online`) | **Done.** Host/guest flows, move validation, draw/claim/resign/rematch, disconnect handling, loopback tests |
-| raylib client (`src/app`, `src/ui`) | **Playable, provisional look.** Local and online tables work; visual layer is awaiting the Lichess-style redesign |
-| Clocks, chat, annotations, drag-and-drop, themes, piece-set picker | **Not yet implemented** — designed as part of the redesign |
+| raylib client (`src/app`, `src/ui`) | **Playable, provisional look.** Local and online tables work; visual layer is awaiting the Lichess-style redesign port |
+| Design prototype (`design/`) | **Delivered, in review.** OpenDesign prototype with 36 states, `DESIGN_SPEC.md`, and screenshots; not yet ported |
+| Clocks, chat, annotations, drag-and-drop, themes, piece-set picker | **Not yet implemented in C** — specified in `design/DESIGN_SPEC.md` §8 |
 | CI / releases / project license | **Not yet set up** |
 
 ## Design direction
 
 The first visual direction, **Match Sheet** (paper, serif masthead, editorial menu), was rejected: it read as an art project rather than a chess client. The new direction is deliberately derivative of the best free chess UX: **copy the proven interaction patterns of Lichess.org**, under C-hess's own brand and with only features C-hess actually supports.
 
-The redesign is being produced in **OpenDesign** from a frame-by-frame review of an 8:45 Lichess reference recording. The findings, design tokens, copy targets, and backend gaps are documented in [docs/design.md](docs/design.md). In short:
+The redesign was produced in **OpenDesign** from a frame-by-frame review of an 8:45 Lichess reference recording. The interactive prototype, its 500+ line handoff spec, fonts, and clean screenshots are checked in under [`design/`](design/README.md). The rationale, design tokens, and backend gaps are documented in [docs/design.md](docs/design.md). In short:
 
 - dark neutral canvas and raised panels; green as the only action accent; restrained 3–6 px radii;
 - three-column game layout: game info + chat/quick chat on the left, dominant board in the center, clocks + player blocks + move sheet + action icons on the right;
 - Lichess-style states: start hint, last-move highlight, blue selection + legal dots/capture rings, check red, promotion overlay, right-click green arrows/circles, pending-move/waiting banners, game-over panel with rematch/leave, drawer/flyout settings for theme, boards, and piece sets;
 - a Play home that exposes only real modes: **Local table**, **Host a game**, **Join with code**.
 
-The current raylib screens remain the old shell plus provisional table until the OpenDesign prototype is reviewed and ported. For future UI changes, start from [docs/design.md](docs/design.md) instead of inventing a new visual language.
+The current raylib screens remain the old shell plus provisional table until the OpenDesign prototype is reviewed and ported. For future UI changes, start from [design/DESIGN_SPEC.md](design/DESIGN_SPEC.md) and [docs/design.md](docs/design.md) instead of inventing a new visual language.
 
 ## Testing
 
@@ -253,6 +258,12 @@ make test
 │   ├── architecture.md       # detailed technical reference
 │   ├── design.md             # Lichess-style redesign research and targets
 │   └── testing.md            # test strategy, perft fixtures, manual checks
+├── design/                   # OpenDesign interactive prototype (not shipped)
+│   ├── README.md             # how to run it + what is real vs simulated
+│   ├── DESIGN_SPEC.md        # tokens, coordinates, states, backend additions
+│   ├── index.html + css/js   # fixed 1280x800 Lichess-style prototype
+│   ├── assets/fonts/         # IBM Plex Sans/Mono WOFF2 + OFL licenses
+│   └── screenshots/          # clean 1280x800 design captures
 ├── assets/                   # fonts, piece PNGs, licenses/credits
 ├── vendor/                   # pinned raylib 6.2 (headers, static lib, license)
 └── build/                    # generated; ignored by git
@@ -275,6 +286,7 @@ make test
 | [docs/architecture.md](docs/architecture.md) | Module boundaries, data model, wire protocol, relay rules, session state machine, build internals |
 | [docs/testing.md](docs/testing.md) | Suite-by-suite coverage, perft fixtures, loopback test mechanics, manual play checklist |
 | [docs/design.md](docs/design.md) | Why Match Sheet was retired, Lichess patterns to copy, design tokens/states, backend gaps for the redesign |
+| [design/README.md](design/README.md) · [design/DESIGN_SPEC.md](design/DESIGN_SPEC.md) | Run the interactive design prototype; pixel-level handoff for the C/raylib port |
 | [CONTRIBUTING.md](CONTRIBUTING.md) | Local setup, coding rules, how to add a protocol message or rule test, commit hygiene |
 | [assets/CREDITS.md](assets/CREDITS.md) · [vendor/README.md](vendor/README.md) | Third-party versions, checksums, licenses |
 
@@ -284,7 +296,7 @@ make test
 - [raylib](https://www.raylib.com) 6.2 — windowing, input, and 2D rendering (zlib license).
 - [nob.h](https://github.com/tsoding/nob.h) v3.11.0 by Alexey Kutepov — single-header build system (public domain).
 - [w64devkit](https://github.com/skeeto/w64devkit) — portable Windows C/C++ toolchain used for development.
-- **Fonts:** DM Serif Display and IBM Plex Mono, SIL OFL 1.1 (legacy shell; see `assets/CREDITS.md`).
+- **Fonts:** DM Serif Display and IBM Plex Mono, SIL OFL 1.1 (legacy shell; see `assets/CREDITS.md`); IBM Plex Sans and IBM Plex Mono for the design prototype (`design/assets/fonts/`).
 - **Pieces:** "Papercut" by Nikolay Anzarov, CC BY 4.0; rasterized to `assets/pieces/` from the Lichess piece collection.
 - Perft positions and node counts follow the standard chess-programming reference set.
 

@@ -17,3 +17,11 @@ License texts: `assets/fonts/OFL-DMSerifDisplay.txt`, `assets/fonts/OFL-IBMPlexM
   Source: https://github.com/lichess-org/lila/tree/master/public/piece/papercut
   The twelve SVGs were rasterized at 256x256 into `assets/pieces/{w,b}{K,Q,R,B,N,P}.png`.
   License: https://creativecommons.org/licenses/by/4.0/
+
+## Design prototype
+
+- **IBM Plex Sans** and **IBM Plex Mono** (Latin WOFF2 subsets, weights 400/500/600) —
+  Copyright 2017 IBM Corp., SIL Open Font License 1.1. Used only by the interactive
+  prototype under `design/` (not compiled into the C client). Source packages:
+  Fontsource; license texts: `design/assets/fonts/OFL-IBMPlexSans.txt`,
+  `design/assets/fonts/OFL-IBMPlexMono.txt`.
