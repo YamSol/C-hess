@@ -112,6 +112,49 @@ void test_online_loopback(void)
     TEST_CHECK(online_san_count(host) == 2 && online_san_count(guest) == 2);
     TEST_CHECK(!online_local_play(host, (Move){ .from = SQ_D7, .to = SQ_D5, .promo = PIECE_NONE }));
 
+    /* Clock accessors agree and the guest learns the remaining time. */
+    WAIT_UNTIL(relay, host, guest, online_clock_active(guest) && online_clock_active(host));
+    ChessColor running = CHESS_WHITE;
+    TEST_CHECK(online_clock_running_color(host, &running) && running == CHESS_WHITE);
+    TEST_CHECK(online_clock_running_color(guest, &running) && running == CHESS_WHITE);
+    uint32_t host_white = online_clock_remaining_ms(host, CHESS_WHITE);
+    uint32_t guest_white = online_clock_remaining_ms(guest, CHESS_WHITE);
+    TEST_CHECK(host_white > 55000 && host_white <= 60000);
+    TEST_CHECK(guest_white > 55000 && guest_white <= 60000);
+    TEST_EQ_INT(online_clock_remaining_ms(host, CHESS_BLACK), 60000);
+    TEST_EQ_INT(online_clock_remaining_ms(guest, CHESS_BLACK), 60000);
+
+    /* Chat: quick and text messages travel both ways and sanitize input. */
+    TEST_CHECK(online_local_send_chat_quick(guest, 0));
+    WAIT_UNTIL(relay, host, guest, online_chat_count(host) == 1);
+    TEST_CHECK(online_chat_count(guest) == 1);
+    bool from_local = true;
+    char chat_text[PROTOCOL_CHAT_TEXT_MAX + 1];
+    TEST_CHECK(online_chat_at(host, 0, &from_local, chat_text, sizeof(chat_text)));
+    TEST_CHECK(!from_local);
+    TEST_EQ_STR(chat_text, "Good game!");
+    TEST_CHECK(online_chat_at(guest, 0, &from_local, chat_text, sizeof(chat_text)));
+    TEST_CHECK(from_local);
+    TEST_EQ_STR(chat_text, "Good game!");
+    TEST_CHECK(online_local_send_chat_text(host, "  nice   opening \n "));
+    WAIT_UNTIL(relay, host, guest, online_chat_count(guest) == 2);
+    TEST_CHECK(online_chat_at(guest, 1, &from_local, chat_text, sizeof(chat_text)));
+    TEST_CHECK(!from_local);
+    TEST_EQ_STR(chat_text, "nice opening");
+    TEST_CHECK(!online_local_send_chat_text(host, "   \t\n  "));
+    TEST_CHECK(!online_local_send_chat_quick(host, 9));
+
+    /* Guest history snapshots let preview navigation read earlier plies. */
+    TEST_CHECK(online_ply(host) == 2);
+    TEST_CHECK(online_ply(guest) == 2);
+    Position hist;
+    TEST_CHECK(online_position_at(host, 0, &hist) && hist.side_to_move == CHESS_WHITE);
+    TEST_CHECK(online_position_at(guest, 0, &hist) && hist.side_to_move == CHESS_WHITE);
+    TEST_CHECK(online_position_at(host, 1, &hist) && hist.side_to_move == CHESS_BLACK);
+    TEST_CHECK(online_position_at(guest, 1, &hist) && hist.side_to_move == CHESS_BLACK);
+    TEST_CHECK(online_position_at(guest, 2, &hist) && hist.side_to_move == CHESS_WHITE);
+    TEST_CHECK(!online_position_at(guest, 3, &hist));
+
     /* Draw offer: guest offers, host declines. */
     TEST_CHECK(online_local_offer_draw(guest));
     WAIT_UNTIL(relay, host, guest, online_draw_offered_to_local(host));

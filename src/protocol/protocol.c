@@ -425,6 +425,103 @@ bool protocol_decode_accept(const uint8_t *payload, size_t len, bool *accept_out
     return true;
 }
 
+bool protocol_encode_clock_update(const ClockMsg *msg, uint8_t *out, size_t cap, size_t *out_len)
+{
+    if (!msg || !out || !out_len) return false;
+    if (msg->running > 2) return false;
+    if (msg->white_ms > 3600000ul || msg->black_ms > 3600000ul) return false;
+
+    uint8_t payload[9];
+    ProtoWriter w;
+    writer_init(&w, payload, sizeof(payload));
+    writer_u32(&w, msg->white_ms);
+    writer_u32(&w, msg->black_ms);
+    writer_u8(&w, msg->running);
+    if (!w.ok) return false;
+    return protocol_frame_encode(MSG_CLOCK_UPDATE, payload, w.len, out, cap, out_len);
+}
+
+bool protocol_decode_clock_update(const uint8_t *payload, size_t len, ClockMsg *out)
+{
+    if (!payload || !out || len != 9) return false;
+    ProtoReader r;
+    reader_init(&r, payload, len);
+    ClockMsg msg;
+    msg.white_ms = reader_u32(&r);
+    msg.black_ms = reader_u32(&r);
+    msg.running = reader_u8(&r);
+    if (!reader_done(&r)) return false;
+    if (msg.running > 2) return false;
+    *out = msg;
+    return true;
+}
+
+bool protocol_encode_chat(const ChatMsg *msg, uint8_t *out, size_t cap, size_t *out_len)
+{
+    if (!msg || !out || !out_len) return false;
+
+    uint8_t payload[2 + PROTOCOL_CHAT_TEXT_MAX];
+    ProtoWriter w;
+    writer_init(&w, payload, sizeof(payload));
+    if (msg->kind == CHAT_KIND_QUICK) {
+        if (msg->quick_id >= PROTOCOL_CHAT_QUICK_COUNT) return false;
+        writer_u8(&w, msg->kind);
+        writer_u8(&w, msg->quick_id);
+    } else if (msg->kind == CHAT_KIND_TEXT) {
+        size_t len = bounded_strlen(msg->text, PROTOCOL_CHAT_TEXT_MAX + 1);
+        if (len == 0 || len > PROTOCOL_CHAT_TEXT_MAX) return false;
+        writer_u8(&w, msg->kind);
+        writer_u8(&w, (uint8_t)len);
+        writer_bytes(&w, msg->text, len);
+    } else {
+        return false;
+    }
+    if (!w.ok) return false;
+    return protocol_frame_encode(MSG_CHAT, payload, w.len, out, cap, out_len);
+}
+
+bool protocol_decode_chat(const uint8_t *payload, size_t len, ChatMsg *out)
+{
+    if (!payload || !out || len < 2) return false;
+    ProtoReader r;
+    reader_init(&r, payload, len);
+    ChatMsg msg;
+    memset(&msg, 0, sizeof(msg));
+    msg.kind = reader_u8(&r);
+    if (!r.ok) return false;
+
+    if (msg.kind == CHAT_KIND_QUICK) {
+        if (len != 2) return false;
+        msg.quick_id = reader_u8(&r);
+        if (!reader_done(&r) || msg.quick_id >= PROTOCOL_CHAT_QUICK_COUNT) return false;
+    } else if (msg.kind == CHAT_KIND_TEXT) {
+        uint8_t text_len = reader_u8(&r);
+        if (!r.ok || text_len == 0 || text_len > PROTOCOL_CHAT_TEXT_MAX) return false;
+        if (r.pos + (size_t)text_len != r.len) return false;
+        if (!reader_bytes(&r, msg.text, text_len)) return false;
+        msg.text[text_len] = '\0';
+        msg.text_length = text_len;
+        if (!reader_done(&r)) return false;
+    } else {
+        return false;
+    }
+
+    *out = msg;
+    return true;
+}
+
+const char *protocol_chat_quick_text(uint8_t quick_id)
+{
+    switch (quick_id) {
+    case 0: return "Good game!";
+    case 1: return "Well played!";
+    case 2: return "Thank you!";
+    case 3: return "Good game, gotta go!";
+    case 4: return "Bye!";
+    default: return "";
+    }
+}
+
 const char *protocol_error_text(uint8_t error)
 {
     switch (error) {

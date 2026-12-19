@@ -12,6 +12,8 @@
 #define PROTOCOL_ROOM_CODE_LEN 6u
 #define PROTOCOL_FEN_MAX 160u
 #define PROTOCOL_SAN_MAX 16u
+#define PROTOCOL_CHAT_TEXT_MAX 160u
+#define PROTOCOL_CHAT_QUICK_COUNT 5u
 
 /*
  * Frame header (big-endian):
@@ -40,8 +42,32 @@ typedef enum {
     MSG_DRAW_OFFER = 0x26,
     MSG_DRAW_RESPONSE = 0x27,
     MSG_REMATCH_REQUEST = 0x28,
-    MSG_REMATCH_RESPONSE = 0x29
+    MSG_REMATCH_RESPONSE = 0x29,
+    MSG_CLOCK_UPDATE = 0x2A,
+    MSG_CHAT = 0x2B
 } MessageKind;
+
+/*
+ * Clock update payload: remaining time for White and Black in milliseconds and
+ * the running side (0 white, 1 black, 2 stopped). The host is authoritative.
+ */
+typedef struct {
+    uint32_t white_ms;
+    uint32_t black_ms;
+    uint8_t running;
+} ClockMsg;
+
+typedef enum {
+    CHAT_KIND_QUICK = 0,
+    CHAT_KIND_TEXT = 1
+} ChatKind;
+
+typedef struct {
+    uint8_t kind;      /* ChatKind */
+    uint8_t quick_id;  /* 0..PROTOCOL_CHAT_QUICK_COUNT-1 for quick */
+    uint16_t text_length;
+    char text[PROTOCOL_CHAT_TEXT_MAX + 1];
+} ChatMsg;
 
 typedef enum {
     ROLE_HOST = 1,
@@ -139,6 +165,11 @@ bool protocol_encode_move_rejected(const MoveRejectedMsg *msg, uint8_t *out, siz
 bool protocol_decode_move_rejected(const uint8_t *payload, size_t len, MoveRejectedMsg *out);
 bool protocol_encode_accept(uint8_t kind, bool accept, uint8_t *out, size_t cap, size_t *out_len);
 bool protocol_decode_accept(const uint8_t *payload, size_t len, bool *accept_out);
+bool protocol_encode_clock_update(const ClockMsg *msg, uint8_t *out, size_t cap, size_t *out_len);
+bool protocol_decode_clock_update(const uint8_t *payload, size_t len, ClockMsg *out);
+bool protocol_encode_chat(const ChatMsg *msg, uint8_t *out, size_t cap, size_t *out_len);
+bool protocol_decode_chat(const uint8_t *payload, size_t len, ChatMsg *out);
+const char *protocol_chat_quick_text(uint8_t quick_id);
 
 const char *protocol_error_text(uint8_t error);
 const char *protocol_reject_text(uint8_t reason);

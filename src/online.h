@@ -64,6 +64,22 @@ bool online_san_at(const OnlineSession *session, size_t index, char *out, size_t
 /* Last accepted move, when known (host only; the guest does not receive squares). */
 bool online_last_move(const OnlineSession *session, Square *from, Square *to);
 
+/* Position at a history ply for preview navigation. Host: any ply in the game;
+ * guest: plies received since joining/resync. */
+bool online_position_at(const OnlineSession *session, size_t ply, Position *out);
+
+/* Host-authoritative 60s + 0 clock (online tables only). */
+bool online_clock_active(const OnlineSession *session);
+bool online_clock_running_color(const OnlineSession *session, ChessColor *out);
+uint32_t online_clock_remaining_ms(const OnlineSession *session, ChessColor color);
+
+/* Local chat log and senders. Returns false when the table is not active or
+ * the encoded message cannot be sent. Quick ids follow protocol_chat_quick_text. */
+bool online_local_send_chat_quick(OnlineSession *session, uint8_t quick_id);
+bool online_local_send_chat_text(OnlineSession *session, const char *text);
+size_t online_chat_count(const OnlineSession *session);
+bool online_chat_at(const OnlineSession *session, size_t index, bool *local_out, char *out, size_t cap);
+
 /* Local table actions. They validate state/turn/legality before sending anything. */
 bool online_local_play(OnlineSession *session, Move move);
 bool online_local_offer_draw(OnlineSession *session);

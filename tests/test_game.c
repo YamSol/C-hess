@@ -262,6 +262,14 @@ static void test_resignation_and_agreement(void)
     TEST_CHECK(game_init(&game));
     TEST_CHECK(game_resign(&game, CHESS_BLACK));
     TEST_EQ_INT(game.result, GAME_RESULT_WHITE_WINS);
+
+    TEST_CHECK(game_init(&game));
+    TEST_CHECK(!game_timeout(&game, (ChessColor)9));
+    TEST_CHECK(game_timeout(&game, CHESS_WHITE));
+    TEST_EQ_INT(game.result, GAME_RESULT_BLACK_WINS);
+    TEST_EQ_INT(game.end_reason, GAME_END_TIMEOUT);
+    TEST_EQ_STR(game_end_reason_text(game.end_reason), "Timeout");
+    TEST_CHECK(!game_timeout(&game, CHESS_BLACK));
 }
 
 void test_game(void)

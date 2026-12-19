@@ -235,6 +235,16 @@ bool game_resign(Game *game, ChessColor resigning_color)
     return true;
 }
 
+bool game_timeout(Game *game, ChessColor flagged_color)
+{
+    if (game->result != GAME_RESULT_NONE) return false;
+    if (flagged_color != CHESS_WHITE && flagged_color != CHESS_BLACK) return false;
+
+    game->result = (flagged_color == CHESS_WHITE) ? GAME_RESULT_BLACK_WINS : GAME_RESULT_WHITE_WINS;
+    game->end_reason = GAME_END_TIMEOUT;
+    return true;
+}
+
 const char *game_result_text(const Game *game)
 {
     switch (game->result) {
@@ -258,6 +268,7 @@ const char *game_end_reason_text(GameEndReason reason)
     case GAME_END_THREEFOLD_REPETITION_CLAIM: return "Threefold repetition claim";
     case GAME_END_AGREEMENT: return "Draw agreed";
     case GAME_END_RESIGNATION: return "Resignation";
+    case GAME_END_TIMEOUT: return "Timeout";
     case GAME_END_NONE: return "In progress";
     }
     return "In progress";

@@ -20,7 +20,8 @@ typedef enum {
     GAME_END_FIFTY_MOVES_CLAIM,
     GAME_END_THREEFOLD_REPETITION_CLAIM,
     GAME_END_AGREEMENT,
-    GAME_END_RESIGNATION
+    GAME_END_RESIGNATION,
+    GAME_END_TIMEOUT
 } GameEndReason;
 
 typedef struct {
@@ -57,6 +58,7 @@ GameEndReason game_claimable_draw(const Game *game);
 bool game_claim_draw(Game *game);
 bool game_agree_draw(Game *game);
 bool game_resign(Game *game, ChessColor resigning_color);
+bool game_timeout(Game *game, ChessColor flagged_color);
 
 /* Zobrist key with a non-capturable en passant square canonicalized away. */
 uint64_t game_repetition_key(const Position *pos);

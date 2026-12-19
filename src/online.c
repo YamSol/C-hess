@@ -4,10 +4,37 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
+
+#if defined(_WIN32)
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#endif
 
 #include "net/conn.h"
 #include "net/net.h"
 #include "protocol/protocol.h"
+
+#define ONLINE_CHAT_MAX 64
+#define ONLINE_CHAT_TEXT_CAP (PROTOCOL_CHAT_TEXT_MAX + 1)
+#define ONLINE_CLOCK_BASE_MS 60000u
+#define ONLINE_CLOCK_RESEND_SECONDS 0.5
+
+static double online_now_seconds(void)
+{
+#if defined(_WIN32)
+    return (double)GetTickCount64() / 1000.0;
+#else
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (double)ts.tv_sec + (double)ts.tv_nsec / 1000000000.0;
+#endif
+}
+
+typedef struct {
+    bool local;
+    char text[ONLINE_CHAT_TEXT_CAP];
+} OnlineChatEntry;
 
 typedef enum {
     INTENT_NONE = 0,
@@ -44,8 +71,25 @@ struct OnlineSession {
     bool draw_offer_pending;
     bool rematch_offered_to_local;
     bool rematch_pending;
+
+    /* Host-authoritative clock (60000 ms base, no increment). */
+    bool clock_active;
+    bool clock_running_valid;
+    uint32_t clock_remaining_ms[2];
+    ChessColor clock_running;
+    double clock_last_tick;
+    double clock_last_broadcast;
+
+    /* Local chat log; quick messages store their resolved text. */
+    OnlineChatEntry chat[ONLINE_CHAT_MAX];
+    size_t chat_count;
+
     Game game;
     GuestView view;
+
+    /* Guest per-ply position snapshots for history preview. */
+    Position history[CHESS_MAX_PLIES + 1];
+    uint8_t history_valid[CHESS_MAX_PLIES + 1];
 };
 
 static void fail_with(OnlineSession *session, const char *format, ...)
@@ -126,6 +170,31 @@ static bool send_move_rejected(OnlineSession *session, uint32_t expected_ply, ui
     return send_wire(session, ok, wire, wire_len);
 }
 
+static bool host_send_clock(OnlineSession *session)
+{
+    if (!session->clock_active) return true;
+    ClockMsg msg;
+    msg.white_ms = session->clock_remaining_ms[CHESS_WHITE];
+    msg.black_ms = session->clock_remaining_ms[CHESS_BLACK];
+    msg.running = session->clock_running_valid ? (uint8_t)session->clock_running : 2u;
+    uint8_t wire[PROTOCOL_FRAME_CAP];
+    size_t wire_len = 0;
+    bool ok = protocol_encode_clock_update(&msg, wire, sizeof(wire), &wire_len);
+    return send_wire(session, ok, wire, wire_len);
+}
+
+static void host_clock_reset(OnlineSession *session)
+{
+    double now = online_now_seconds();
+    session->clock_active = true;
+    session->clock_running_valid = true;
+    session->clock_remaining_ms[CHESS_WHITE] = ONLINE_CLOCK_BASE_MS;
+    session->clock_remaining_ms[CHESS_BLACK] = ONLINE_CLOCK_BASE_MS;
+    session->clock_running = CHESS_WHITE;
+    session->clock_last_tick = now;
+    session->clock_last_broadcast = now;
+}
+
 static bool host_broadcast_snapshot(OnlineSession *session, const char *last_san)
 {
     SnapshotMsg msg;
@@ -150,7 +219,49 @@ static bool host_broadcast_snapshot(OnlineSession *session, const char *last_san
     bool ok = protocol_encode_snapshot(&msg, wire, sizeof(wire), &wire_len);
     if (!send_wire(session, ok, wire, wire_len)) return false;
     session->message[0] = '\0';
+
+    if (session->clock_active) {
+        double now = online_now_seconds();
+        if (session->game.result != GAME_RESULT_NONE) {
+            session->clock_running_valid = false;
+        } else {
+            session->clock_running_valid = true;
+            session->clock_running = pos->side_to_move;
+        }
+        session->clock_last_tick = now;
+        session->clock_last_broadcast = now;
+        if (!host_send_clock(session)) return false;
+    }
     return true;
+}
+
+/* Deducts elapsed time from the side to move and flags it at zero. */
+static void host_clock_advance(OnlineSession *session, double now)
+{
+    if (session->state != ONLINE_HOST_PLAYING || !session->clock_active) return;
+    if (!session->clock_running_valid || session->game.result != GAME_RESULT_NONE) {
+        session->clock_last_tick = now;
+        return;
+    }
+    double elapsed = now - session->clock_last_tick;
+    if (elapsed < 0.0) elapsed = 0.0;
+    session->clock_last_tick = now;
+    uint64_t elapsed_ms = (uint64_t)(elapsed * 1000.0 + 0.5);
+    uint32_t *remaining = &session->clock_remaining_ms[session->clock_running];
+    if (elapsed_ms >= (uint64_t)*remaining) {
+        *remaining = 0;
+        ChessColor flagged = session->clock_running;
+        session->clock_running_valid = false;
+        if (game_timeout(&session->game, flagged)) {
+            session->draw_offered_to_local = false;
+            session->draw_offer_pending = false;
+            session->rematch_offered_to_local = false;
+            session->rematch_pending = false;
+        }
+        (void)host_broadcast_snapshot(session, NULL);
+    } else {
+        *remaining -= (uint32_t)elapsed_ms;
+    }
 }
 
 static void host_start_rematch(OnlineSession *session)
@@ -160,11 +271,13 @@ static void host_start_rematch(OnlineSession *session)
     session->draw_offer_pending = false;
     session->rematch_offered_to_local = false;
     session->rematch_pending = false;
+    session->chat_count = 0;
 
     if (!game_init(&session->game)) {
         fail_with(session, "Could not start a new game.");
         return;
     }
+    host_clock_reset(session);
     (void)host_broadcast_snapshot(session, NULL);
 }
 
@@ -176,6 +289,8 @@ static void host_handle_move_request(OnlineSession *session, const ProtoFrame *f
         return;
     }
 
+    host_clock_advance(session, online_now_seconds());
+    if (session->state == ONLINE_FAILED) return;
     if (session->game.result != GAME_RESULT_NONE) {
         (void)send_move_rejected(session, request.expected_ply, MOVE_REJECT_GAME_OVER);
         return;
@@ -217,7 +332,7 @@ static void guest_handle_snapshot(OnlineSession *session, const ProtoFrame *fram
         fail_with(session, "Host sent a malformed position.");
         return;
     }
-    if (msg.end_reason > GAME_END_RESIGNATION) {
+    if (msg.end_reason > GAME_END_TIMEOUT) {
         fail_with(session, "Host sent an invalid game status.");
         return;
     }
@@ -297,6 +412,19 @@ static void guest_handle_snapshot(OnlineSession *session, const ProtoFrame *fram
         session->rematch_pending = false;
         session->draw_offered_to_local = false;
         session->draw_offer_pending = false;
+        session->chat_count = 0;
+    }
+
+    if (msg.ply == 0) {
+        (void)memset(session->history_valid, 0, sizeof(session->history_valid));
+    } else if (had_view && msg.ply < old_ply) {
+        for (size_t ply = (size_t)msg.ply + 1; ply <= CHESS_MAX_PLIES; ++ply) {
+            session->history_valid[ply] = 0;
+        }
+    }
+    if (msg.ply <= CHESS_MAX_PLIES) {
+        session->history[msg.ply] = pos;
+        session->history_valid[msg.ply] = 1;
     }
 }
 
@@ -437,6 +565,77 @@ static void guest_handle_rematch_response(OnlineSession *session, const ProtoFra
     if (!accept) set_notice(session, "Rematch declined.");
 }
 
+static void chat_append(OnlineSession *session, bool local, const char *text)
+{
+    if (session->chat_count >= ONLINE_CHAT_MAX) {
+        (void)memmove(&session->chat[0], &session->chat[1],
+                      (ONLINE_CHAT_MAX - 1) * sizeof(session->chat[0]));
+        session->chat_count = ONLINE_CHAT_MAX - 1;
+    }
+    OnlineChatEntry *entry = &session->chat[session->chat_count];
+    entry->local = local;
+    (void)snprintf(entry->text, sizeof(entry->text), "%s", text);
+    ++session->chat_count;
+}
+
+static size_t sanitize_chat_text(const char *input, char *out, size_t cap)
+{
+    if (!input || !out || cap == 0) return 0;
+    size_t written = 0;
+    bool pending_space = false;
+    for (const unsigned char *p = (const unsigned char *)input; *p != '\0'; ++p) {
+        unsigned char c = *p;
+        if (c < 0x20 || c == 0x7f) {
+            if (c == '\n' || c == '\r' || c == '\t') pending_space = written > 0;
+            continue;
+        }
+        if (c == ' ') {
+            if (written > 0) pending_space = true;
+            continue;
+        }
+        if (pending_space) {
+            if (written + 1 >= cap) break;
+            out[written++] = ' ';
+            pending_space = false;
+        }
+        if (written + 1 >= cap) break;
+        out[written++] = (char)c;
+    }
+    out[written] = '\0';
+    return written;
+}
+
+static void handle_chat(OnlineSession *session, const ProtoFrame *frame)
+{
+    ChatMsg msg;
+    if (!protocol_decode_chat(frame->payload, frame->length, &msg)) {
+        fail_with(session, "Opponent sent a malformed chat message.");
+        return;
+    }
+    if (msg.kind == CHAT_KIND_QUICK) {
+        chat_append(session, false, protocol_chat_quick_text(msg.quick_id));
+    } else {
+        char clean[ONLINE_CHAT_TEXT_CAP];
+        if (sanitize_chat_text(msg.text, clean, sizeof(clean)) == 0) return;
+        chat_append(session, false, clean);
+    }
+}
+
+static void guest_handle_clock_update(OnlineSession *session, const ProtoFrame *frame)
+{
+    ClockMsg msg;
+    if (!protocol_decode_clock_update(frame->payload, frame->length, &msg)) {
+        fail_with(session, "Host sent a malformed clock update.");
+        return;
+    }
+    session->clock_active = true;
+    session->clock_remaining_ms[CHESS_WHITE] = msg.white_ms;
+    session->clock_remaining_ms[CHESS_BLACK] = msg.black_ms;
+    session->clock_running_valid = msg.running != 2u;
+    session->clock_running = (ChessColor)(msg.running & 1u);
+    session->clock_last_tick = online_now_seconds();
+}
+
 static void handle_joined(OnlineSession *session, const ProtoFrame *frame)
 {
     char code[PROTOCOL_ROOM_CODE_LEN + 1];
@@ -466,6 +665,8 @@ static void handle_joined(OnlineSession *session, const ProtoFrame *frame)
         session->draw_offer_pending = false;
         session->rematch_offered_to_local = false;
         session->rematch_pending = false;
+        session->chat_count = 0;
+        host_clock_reset(session);
         (void)host_broadcast_snapshot(session, NULL);
     } else if (session->intent == INTENT_JOIN) {
         if (session->state != ONLINE_CONNECTING) {
@@ -484,7 +685,11 @@ static void handle_joined(OnlineSession *session, const ProtoFrame *frame)
         session->draw_offer_pending = false;
         session->rematch_offered_to_local = false;
         session->rematch_pending = false;
+        session->chat_count = 0;
+        session->clock_active = false;
+        session->clock_running_valid = false;
         (void)memset(&session->view, 0, sizeof(session->view));
+        (void)memset(session->history_valid, 0, sizeof(session->history_valid));
     } else {
         fail_with(session, "Relay sent an unexpected room confirmation.");
     }
@@ -631,6 +836,22 @@ static void handle_frame(OnlineSession *session, const ProtoFrame *frame)
         }
         return;
 
+    case MSG_CLOCK_UPDATE:
+        if (!guest) {
+            fail_with(session, "Unexpected clock update.");
+            return;
+        }
+        guest_handle_clock_update(session, frame);
+        return;
+
+    case MSG_CHAT:
+        if (!host && !guest) {
+            fail_with(session, "Unexpected chat message.");
+            return;
+        }
+        handle_chat(session, frame);
+        return;
+
     default:
         fail_with(session, "Unexpected message from the relay.");
         return;
@@ -762,6 +983,16 @@ void online_poll(OnlineSession *session)
         }
         handle_frame(session, &frame);
         if (session->state == ONLINE_FAILED || !conn_is_open(&session->conn)) return;
+    }
+
+    if (session->state == ONLINE_HOST_PLAYING && session->clock_active) {
+        double now = online_now_seconds();
+        host_clock_advance(session, now);
+        if (session->state == ONLINE_FAILED) return;
+        if (session->clock_running_valid && now - session->clock_last_broadcast >= ONLINE_CLOCK_RESEND_SECONDS) {
+            if (!host_send_clock(session)) return;
+            session->clock_last_broadcast = now;
+        }
     }
 
     if (conn_is_open(&session->conn)) {
@@ -961,6 +1192,96 @@ bool online_last_move(const OnlineSession *session, Square *from, Square *to)
     return true;
 }
 
+bool online_position_at(const OnlineSession *session, size_t ply, Position *out)
+{
+    if (!session || !out) return false;
+    if (session->state == ONLINE_HOST_PLAYING) {
+        if (ply > session->game.count) return false;
+        *out = session->game.plies[ply].pos;
+        return true;
+    }
+    if (session->state == ONLINE_GUEST_PLAYING && ply <= CHESS_MAX_PLIES && session->history_valid[ply]) {
+        *out = session->history[ply];
+        return true;
+    }
+    return false;
+}
+
+bool online_clock_active(const OnlineSession *session)
+{
+    return session && session->clock_active && online_in_table(session);
+}
+
+bool online_clock_running_color(const OnlineSession *session, ChessColor *out)
+{
+    if (!session || !session->clock_active || !session->clock_running_valid) return false;
+    if (online_result(session) != GAME_RESULT_NONE) return false;
+    if (out) *out = session->clock_running;
+    return true;
+}
+
+uint32_t online_clock_remaining_ms(const OnlineSession *session, ChessColor color)
+{
+    if (!session || !session->clock_active) return 0;
+    if (color != CHESS_WHITE && color != CHESS_BLACK) return 0;
+    uint32_t remaining = session->clock_remaining_ms[color];
+    if (session->state == ONLINE_GUEST_PLAYING && session->clock_running_valid &&
+        session->clock_running == color && online_result(session) == GAME_RESULT_NONE) {
+        double elapsed = online_now_seconds() - session->clock_last_tick;
+        if (elapsed > 0.0) {
+            uint64_t deducted = (uint64_t)(elapsed * 1000.0);
+            remaining = (deducted >= (uint64_t)remaining) ? 0u : (uint32_t)((uint64_t)remaining - deducted);
+        }
+    }
+    return remaining;
+}
+
+static bool chat_send(OnlineSession *session, const ChatMsg *msg, bool local, const char *resolved_text)
+{
+    if (!session || !online_in_table(session)) return false;
+    uint8_t wire[PROTOCOL_FRAME_CAP];
+    size_t wire_len = 0;
+    bool ok = protocol_encode_chat(msg, wire, sizeof(wire), &wire_len);
+    if (!send_wire(session, ok, wire, wire_len)) return false;
+    chat_append(session, local, resolved_text);
+    return true;
+}
+
+bool online_local_send_chat_quick(OnlineSession *session, uint8_t quick_id)
+{
+    if (quick_id >= PROTOCOL_CHAT_QUICK_COUNT) return false;
+    ChatMsg msg;
+    (void)memset(&msg, 0, sizeof(msg));
+    msg.kind = CHAT_KIND_QUICK;
+    msg.quick_id = quick_id;
+    return chat_send(session, &msg, true, protocol_chat_quick_text(quick_id));
+}
+
+bool online_local_send_chat_text(OnlineSession *session, const char *text)
+{
+    if (!session || !text) return false;
+    ChatMsg msg;
+    (void)memset(&msg, 0, sizeof(msg));
+    msg.kind = CHAT_KIND_TEXT;
+    size_t len = sanitize_chat_text(text, msg.text, sizeof(msg.text));
+    if (len == 0) return false;
+    msg.text_length = (uint16_t)len;
+    return chat_send(session, &msg, true, msg.text);
+}
+
+size_t online_chat_count(const OnlineSession *session)
+{
+    return session ? session->chat_count : 0;
+}
+
+bool online_chat_at(const OnlineSession *session, size_t index, bool *local_out, char *out, size_t cap)
+{
+    if (!session || !out || cap == 0 || index >= session->chat_count) return false;
+    if (local_out) *local_out = session->chat[index].local;
+    (void)snprintf(out, cap, "%s", session->chat[index].text);
+    return true;
+}
+
 static void host_clear_draw_flags(OnlineSession *session)
 {
     session->draw_offered_to_local = false;
@@ -972,6 +1293,8 @@ bool online_local_play(OnlineSession *session, Move move)
     if (!session) return false;
 
     if (session->state == ONLINE_HOST_PLAYING) {
+        host_clock_advance(session, online_now_seconds());
+        if (session->state == ONLINE_FAILED) return false;
         if (session->game.result != GAME_RESULT_NONE || session->game.count >= CHESS_MAX_PLIES) return false;
         const Position *pos = &session->game.plies[session->game.count].pos;
         if (pos->side_to_move != session->host_color) return false;

@@ -289,6 +289,55 @@ static void test_session_codecs(void)
     TEST_CHECK(!protocol_encode_accept(MSG_SNAPSHOT, true, wire, sizeof(wire), &wire_len));
     frame.payload[0] = 2;
     TEST_CHECK(!protocol_decode_accept(frame.payload, frame.length, &accepted));
+
+    /* Clock updates. */
+    ClockMsg clock_msg = { .white_ms = 47000, .black_ms = 39200, .running = 0 };
+    TEST_CHECK(protocol_encode_clock_update(&clock_msg, wire, sizeof(wire), &wire_len));
+    TEST_CHECK(parse_encoded(&buffer, wire, wire_len, &frame));
+    TEST_EQ_INT(frame.kind, MSG_CLOCK_UPDATE);
+    ClockMsg clock_out;
+    TEST_CHECK(protocol_decode_clock_update(frame.payload, frame.length, &clock_out));
+    TEST_EQ_INT(clock_out.white_ms, 47000);
+    TEST_EQ_INT(clock_out.black_ms, 39200);
+    TEST_EQ_INT(clock_out.running, 0);
+    clock_msg.running = 3;
+    TEST_CHECK(!protocol_encode_clock_update(&clock_msg, wire, sizeof(wire), &wire_len));
+    clock_msg.running = 0;
+    clock_msg.white_ms = 3600001ul;
+    TEST_CHECK(!protocol_encode_clock_update(&clock_msg, wire, sizeof(wire), &wire_len));
+    TEST_CHECK(!protocol_decode_clock_update(frame.payload, frame.length - 1, &clock_out));
+
+    /* Chat messages: quick ids and bounded text. */
+    ChatMsg chat_msg;
+    memset(&chat_msg, 0, sizeof(chat_msg));
+    chat_msg.kind = CHAT_KIND_QUICK;
+    chat_msg.quick_id = 2;
+    TEST_CHECK(protocol_encode_chat(&chat_msg, wire, sizeof(wire), &wire_len));
+    TEST_CHECK(parse_encoded(&buffer, wire, wire_len, &frame));
+    TEST_EQ_INT(frame.kind, MSG_CHAT);
+    ChatMsg chat_out;
+    TEST_CHECK(protocol_decode_chat(frame.payload, frame.length, &chat_out));
+    TEST_EQ_INT(chat_out.kind, CHAT_KIND_QUICK);
+    TEST_EQ_INT(chat_out.quick_id, 2);
+    TEST_EQ_STR(protocol_chat_quick_text(chat_out.quick_id), "Thank you!");
+    chat_msg.quick_id = 5;
+    TEST_CHECK(!protocol_encode_chat(&chat_msg, wire, sizeof(wire), &wire_len));
+
+    memset(&chat_msg, 0, sizeof(chat_msg));
+    chat_msg.kind = CHAT_KIND_TEXT;
+    TEST_CHECK(protocol_encode_chat(&chat_msg, wire, sizeof(wire), &wire_len) == false);
+    (void)snprintf(chat_msg.text, sizeof(chat_msg.text), "Good luck!");
+    TEST_CHECK(protocol_encode_chat(&chat_msg, wire, sizeof(wire), &wire_len));
+    TEST_CHECK(parse_encoded(&buffer, wire, wire_len, &frame));
+    TEST_CHECK(protocol_decode_chat(frame.payload, frame.length, &chat_out));
+    TEST_EQ_INT(chat_out.kind, CHAT_KIND_TEXT);
+    TEST_EQ_STR(chat_out.text, "Good luck!");
+    TEST_CHECK(!protocol_decode_chat(frame.payload, frame.length - 1, &chat_out));
+    memset(chat_msg.text, 'x', PROTOCOL_CHAT_TEXT_MAX);
+    chat_msg.text[PROTOCOL_CHAT_TEXT_MAX] = '\0';
+    TEST_CHECK(protocol_encode_chat(&chat_msg, wire, sizeof(wire), &wire_len));
+    memset(chat_msg.text, 'x', sizeof(chat_msg.text));
+    TEST_CHECK(!protocol_encode_chat(&chat_msg, wire, sizeof(wire), &wire_len));
 }
 
 void test_protocol(void)
