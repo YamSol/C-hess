@@ -116,6 +116,7 @@ int main(int argc, char **argv)
         return 1;
     }
     SetTargetFPS(60);
+    SetExitKey(KEY_NULL); /* Escape cancels UI state instead of closing the window */
 
     Ui *ui = ui_create();
     if (!ui) {
@@ -123,8 +124,14 @@ int main(int argc, char **argv)
         return 1;
     }
 
+    char settings_path[APP_SETTINGS_PATH_CAP];
+    const char *dir = GetApplicationDirectory();
+    size_t dir_len = dir ? strlen(dir) : 0;
+    bool sep = dir_len > 0 && dir[dir_len - 1] != '/' && dir[dir_len - 1] != '\\';
+    (void)snprintf(settings_path, sizeof(settings_path), "%s%ssettings.cfg", dir ? dir : "", sep ? "/" : "");
+
     App *app = (App *)calloc(1, sizeof(*app));
-    if (!app || !app_init(app)) {
+    if (!app || !app_init(app, settings_path)) {
         fprintf(stderr, "Could not initialize the application.\n");
         if (app) free(app);
         ui_destroy(ui);

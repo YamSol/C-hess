@@ -155,6 +155,14 @@ void test_online_loopback(void)
     TEST_CHECK(online_position_at(guest, 2, &hist) && hist.side_to_move == CHESS_WHITE);
     TEST_CHECK(!online_position_at(guest, 3, &hist));
 
+    /* Move hints let both sides highlight the last move and preview history. */
+    Square mf = SQUARE_NONE, mt = SQUARE_NONE;
+    WAIT_UNTIL(relay, host, guest, online_last_move(guest, &mf, &mt) && mf == SQ_E7 && mt == SQ_E5);
+    TEST_CHECK(online_last_move(host, &mf, &mt) && mf == SQ_E7 && mt == SQ_E5);
+    TEST_CHECK(online_move_at(guest, 1, &mf, &mt) && mf == SQ_E2 && mt == SQ_E4);
+    TEST_CHECK(online_move_at(guest, 2, &mf, &mt) && mf == SQ_E7 && mt == SQ_E5);
+    TEST_CHECK(!online_move_at(guest, 3, &mf, &mt));
+
     /* Draw offer: guest offers, host declines. */
     TEST_CHECK(online_local_offer_draw(guest));
     WAIT_UNTIL(relay, host, guest, online_draw_offered_to_local(host));

@@ -15,6 +15,8 @@ typedef struct Relay Relay;
  * failure and writes a short reason into err when err_cap > 0.
  */
 Relay *relay_create(uint16_t port, char *err, size_t err_cap);
+/* Same relay, listening on 127.0.0.1 only (embedded local hosting; no firewall prompt). */
+Relay *relay_create_local(uint16_t port, char *err, size_t err_cap);
 void relay_destroy(Relay *relay);
 uint16_t relay_port(const Relay *relay);
 

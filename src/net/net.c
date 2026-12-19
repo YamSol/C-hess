@@ -117,6 +117,11 @@ static void set_nodelay(NetSocket sock)
 
 NetResult net_tcp_listen(const char *port, int backlog, NetSocket *out)
 {
+    return net_tcp_listen_at(NULL, port, backlog, out);
+}
+
+NetResult net_tcp_listen_at(const char *host, const char *port, int backlog, NetSocket *out)
+{
     if (!out) return NET_ERROR;
     *out = NET_SOCKET_INVALID;
 
@@ -125,10 +130,10 @@ NetResult net_tcp_listen(const char *port, int backlog, NetSocket *out)
     hints.ai_family = AF_INET;
     hints.ai_socktype = SOCK_STREAM;
     hints.ai_protocol = IPPROTO_TCP;
-    hints.ai_flags = AI_PASSIVE;
+    hints.ai_flags = host ? 0 : AI_PASSIVE;
 
     struct addrinfo *results = NULL;
-    if (getaddrinfo(NULL, port, &hints, &results) != 0) return NET_ERROR;
+    if (getaddrinfo(host, port, &hints, &results) != 0) return NET_ERROR;
 
     NetResult result = NET_ERROR;
     for (struct addrinfo *ai = results; ai != NULL; ai = ai->ai_next) {

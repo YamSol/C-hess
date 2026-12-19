@@ -1,1093 +1,1867 @@
 #include "ui.h"
 
-#include <stdint.h>
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
 #include "assets.h"
-#include "raylib.h"
+#include "icons.h"
+#include "protocol/protocol.h"
 #include "theme.h"
 
-/* ---- Layout ------------------------------------------------------------ */
-
-#define TOP_RULE_Y        30
-#define BOTTOM_RULE_Y     768
-#define LEFT_MARGIN       64
-#define RIGHT_MARGIN      1216
-
-/* Menu illustration */
-#define MOTIF_X           76
-#define MOTIF_Y           352
-#define MOTIF_SQUARE      48
-#define MOTIF_SIZE        (MOTIF_SQUARE * 8)
-#define CAPTION_Y         324
-#define DIVIDER_X         660
-#define DIVIDER_TOP       320
-#define DIVIDER_BOTTOM    756
-#define CONTENT_X         700
-#define CONTENT_RIGHT     RIGHT_MARGIN
-#define MENU_TOP          362
-#define MENU_ROW_HEIGHT   86
-#define MENU_HIT_LEFT     (CONTENT_X - 24)
-#define FOOTER_Y          730
-
-/* Sheet header used outside the menu */
-#define HEADER_RULE_Y     88
-#define HEADER_RIGHT_X    1224
-
-/* Table */
-#define BOARD_X           64
-#define BOARD_Y           112
-#define BOARD_SQUARE      80
-#define BOARD_SIZE        (BOARD_SQUARE * 8)
-#define PANEL_X           744
-#define PANEL_RIGHT       1224
-#define PANEL_BOTTOM      772
-#define BTN_W             234
-#define BTN_H             38
-#define BTN_GAP_X         12
-#define BTN_GAP_Y         8
-#define TABLE_BTN_TOP     526
-#define PROMO_W           436
-#define PROMO_H           160
-#define PROMO_OPT         84
-#define PROMO_GAP         10
-#define FAILED_X          370
-#define FAILED_Y          282
-#define FAILED_W          540
-#define FAILED_H          244
-
-/* Lobby */
-#define LOBBY_X           80
-#define LOBBY_COLOR_Y     326
-#define LOBBY_COLOR_W     248
-#define LOBBY_COLOR_H     76
-#define LOBBY_COLOR_STEP  264
-#define HOST_CODE_X       80
-#define HOST_CODE_Y       462
-#define HOST_CODE_W       62
-#define HOST_CODE_H       80
-#define HOST_CODE_STEP    72
-#define HOST_BTN_Y        704
-#define JOIN_BOX_X        80
-#define JOIN_BOX_Y        300
-#define JOIN_BOX_W        62
-#define JOIN_BOX_H        84
-#define JOIN_BOX_STEP     72
-#define JOIN_BTN_Y        512
-#define LOBBY_BTN_H       44
-#define LOBBY_COLUMN_RULE 724
-#define LOBBY_NOTE_X      772
-
-#define COL_PAPER_LIGHT   ((Color){ 0xF7, 0xF1, 0xE5, 0xFF })
-#define COL_VERMILION_TINT ((Color){ 0xF4, 0xDF, 0xD6, 0xFF })
-
-/* ---- Types ------------------------------------------------------------- */
+#define PANEL_X UI_RAIL_X
+#define PANEL_Y (UI_RAIL_Y + 94.0f)
+#define PANEL_W UI_RAIL_W
+#define PANEL_H 372.0f
+#define PANEL_BOTTOM (PANEL_Y + PANEL_H)
+#define BODY_TOP (PANEL_Y + 42.0f)
+#define PREVIEW_BAR_H 34.0f
 
 struct Ui {
     UiAssets assets;
 };
 
+/* ---------- primitives ---------- */
+
+static bool point_in(float x, float y, Rectangle r)
+{
+    return x >= r.x && y >= r.y && x < r.x + r.width && y < r.y + r.height;
+}
+
+static void round_rect(float x, float y, float w, float h, float r, Color color)
+{
+    if (w <= 0.0f || h <= 0.0f) return;
+    float min_side = fminf(w, h);
+    float roundness = (min_side > 0.0f) ? (2.0f * r / min_side) : 0.0f;
+    if (roundness > 1.0f) roundness = 1.0f;
+    if (r <= 0.2f) roundness = 0.0f;
+    DrawRectangleRounded((Rectangle){x, y, w, h}, roundness, 8, color);
+}
+
+static void panel_box(float x, float y, float w, float h, float r, Color fill, Color border)
+{
+    round_rect(x, y, w, h, r, border);
+    round_rect(x + 1.0f, y + 1.0f, w - 2.0f, h - 2.0f, fmaxf(r - 1.0f, 0.0f), fill);
+}
+
+static void draw_text(Font font, const char *text, float x, float y, float size, Color color)
+{
+    DrawTextEx(font, text, (Vector2){x, y}, size, 0.0f, color);
+}
+
+static void draw_text_spacing(Font font, const char *text, float x, float y, float size, float spacing, Color color)
+{
+    DrawTextEx(font, text, (Vector2){x, y}, size, spacing, color);
+}
+
+static float text_width(Font font, const char *text, float size)
+{
+    return MeasureTextEx(font, text, size, 0.0f).x;
+}
+
+static void draw_text_vcenter(Font font, const char *text, float x, float cy, float size, Color color)
+{
+    draw_text(font, text, x, cy - size * 0.62f, size, color);
+}
+
+static void draw_text_centered(Font font, const char *text, float cx, float cy, float size, Color color)
+{
+    float w = text_width(font, text, size);
+    draw_text_vcenter(font, text, cx - w * 0.5f, cy, size, color);
+}
+
+static void draw_text_right(Font font, const char *text, float right_x, float cy, float size, Color color)
+{
+    float w = text_width(font, text, size);
+    draw_text_vcenter(font, text, right_x - w, cy, size, color);
+}
+
+static Color color_alpha(Color c, float alpha)
+{
+    if (alpha < 0.0f) alpha = 0.0f;
+    if (alpha > 1.0f) alpha = 1.0f;
+    c.a = (unsigned char)((float)c.a * alpha);
+    return c;
+}
+
+static void draw_spinner(float cx, float cy, float radius, Color color)
+{
+    float start = (float)(GetTime() * 240.0);
+    DrawRing((Vector2){cx, cy}, radius - 1.6f, radius, start, start + 265.0f, 20, color);
+}
+
+static void ui_clipboard_set_impl(const char *text)
+{
+    SetClipboardText(text ? text : "");
+}
+
+static const char *ui_clipboard_get_impl(void)
+{
+    return GetClipboardText();
+}
+
+/* ---------- shared geometry ---------- */
+
+static Rectangle home_action_rect(int index)
+{
+    return (Rectangle){UI_HOME_X, 328.5f + (float)index * 62.0f, UI_HOME_W, 54.0f};
+}
+
+static Rectangle top_gear_rect(void)
+{
+    return (Rectangle){1220.0f, 8.0f, 36.0f, 36.0f};
+}
+
+static Rectangle top_chat_rect(void)
+{
+    return (Rectangle){1182.0f, 8.0f, 36.0f, 36.0f};
+}
+
+static Rectangle top_brand_rect(void)
+{
+    return (Rectangle){20.0f, 8.0f, 150.0f, 36.0f};
+}
+
+static Rectangle relay_input_rect(void)
+{
+    return (Rectangle){504.0f, 524.5f, 180.0f, 30.0f};
+}
+
+static Rectangle relay_save_rect(void)
+{
+    return (Rectangle){692.0f, 525.5f, 54.0f, 28.0f};
+}
+
+static Rectangle relay_cancel_rect(void)
+{
+    return (Rectangle){752.0f, 525.5f, 54.0f, 28.0f};
+}
+
+static Rectangle preview_return_rect(void)
+{
+    return (Rectangle){986.0f, BODY_TOP + 4.0f, 94.0f, 26.0f};
+}
+
 typedef struct {
     Rectangle rect;
-    const char *label;
+    UiIcon icon;
+    bool half;
     UiActionType action;
     int value;
-    bool primary;
-    bool disabled;
-} UiButton;
+    bool enabled;
+} UiControl;
 
-static const PieceType PROMO_ORDER[4] = { PIECE_QUEEN, PIECE_ROOK, PIECE_BISHOP, PIECE_KNIGHT };
-
-/* ---- Text and drawing helpers ----------------------------------------- */
-
-static void draw_text(Font font, const char *text, float x, float y, float size, float spacing, Color color)
-{
-    DrawTextEx(font, text, (Vector2){ x, y }, size, spacing, color);
-}
-
-static float text_width(Font font, const char *text, float size, float spacing)
-{
-    return MeasureTextEx(font, text, size, spacing).x;
-}
-
-static void draw_text_right(Font font, const char *text, float right_x, float y, float size, float spacing, Color color)
-{
-    draw_text(font, text, right_x - text_width(font, text, size, spacing), y, size, spacing, color);
-}
-
-static void draw_text_centered(Font font, const char *text, float center_x, float y, float size, float spacing, Color color)
-{
-    draw_text(font, text, center_x - text_width(font, text, size, spacing) * 0.5f, y, size, spacing, color);
-}
-
-static void draw_text_fit(Font font, const char *text, float x, float y, float size, float spacing,
-                          Color color, float max_width)
-{
-    char buffer[APP_NOTICE_CAP + 8];
-    size_t len = strlen(text);
-    if (len >= APP_NOTICE_CAP + 4) len = APP_NOTICE_CAP + 3;
-    memcpy(buffer, text, len);
-    buffer[len] = '\0';
-
-    if (text_width(font, buffer, size, spacing) > max_width) {
-        while (len > 0 && text_width(font, buffer, size, spacing) > max_width - 14.0f) {
-            buffer[--len] = '\0';
-        }
-        memcpy(buffer + len, "...", 4);
-    }
-    draw_text(font, buffer, x, y, size, spacing, color);
-}
-
-static void draw_text_fit_centered(Font font, const char *text, float center_x, float y, float size,
-                                   float spacing, Color color, float max_width)
-{
-    char buffer[APP_NOTICE_CAP + 8];
-    size_t len = strlen(text);
-    if (len >= APP_NOTICE_CAP + 4) len = APP_NOTICE_CAP + 3;
-    memcpy(buffer, text, len);
-    buffer[len] = '\0';
-
-    if (text_width(font, buffer, size, spacing) > max_width) {
-        while (len > 0 && text_width(font, buffer, size, spacing) > max_width - 16.0f) {
-            buffer[--len] = '\0';
-        }
-        memcpy(buffer + len, "...", 4);
-    }
-    draw_text_centered(font, buffer, center_x, y, size, spacing, color);
-}
-
-static void draw_paper(uint32_t *seed)
-{
-    ClearBackground(COL_PAPER);
-
-    for (int i = 0; i < 220; ++i) {
-        *seed = *seed * 1664525u + 1013904223u;
-        int x = (int)((*seed >> 16) % (uint32_t)UI_WIDTH);
-        *seed = *seed * 1664525u + 1013904223u;
-        int y = (int)((*seed >> 16) % (uint32_t)UI_HEIGHT);
-        unsigned char alpha = (unsigned char)(10u + ((*seed >> 8) % 18u));
-        DrawPixel(x, y, (Color){ 0x5A, 0x49, 0x32, alpha });
-        if ((i & 7) == 0) {
-            DrawPixel(x + 1, y, (Color){ 0x5A, 0x49, 0x32, (unsigned char)(alpha / 2u) });
-        }
-    }
-}
-
-static void draw_sheet_header(const UiAssets *assets, const char *right_text)
-{
-    draw_text(assets->display, "C-hess", 54.0f, 22.0f, 44.0f, 0.0f, COL_INK);
-    draw_text(assets->mono_semibold, "MATCH SHEET", 192.0f, 36.0f, 11.5f, 2.0f, COL_INK_SOFT);
-    draw_text_right(assets->mono_semibold, right_text, (float)HEADER_RIGHT_X, 36.0f, 12.0f, 1.6f, COL_INK);
-    DrawRectangle(56, HEADER_RULE_Y, HEADER_RIGHT_X - 56, 1, COL_RULE);
-}
-
-/* ---- Buttons and shared hit regions ------------------------------------ */
-
-static Rectangle host_color_rect(int color)
-{
-    return (Rectangle){
-        (float)LOBBY_X + (float)color * (float)LOBBY_COLOR_STEP,
-        (float)LOBBY_COLOR_Y,
-        (float)LOBBY_COLOR_W,
-        (float)LOBBY_COLOR_H
-    };
-}
-
-static Rectangle failed_button_rect(void)
-{
-    return (Rectangle){ (float)FAILED_X + 160.0f, (float)FAILED_Y + 174.0f, 220.0f, 44.0f };
-}
-
-static Rectangle promotion_panel_rect(void)
-{
-    return (Rectangle){
-        (float)BOARD_X + ((float)BOARD_SIZE - (float)PROMO_W) * 0.5f,
-        (float)BOARD_Y + ((float)BOARD_SIZE - (float)PROMO_H) * 0.5f,
-        (float)PROMO_W,
-        (float)PROMO_H
-    };
-}
-
-static Rectangle promotion_option_rect(int index)
-{
-    Rectangle panel = promotion_panel_rect();
-    float total = 4.0f * (float)PROMO_OPT + 3.0f * (float)PROMO_GAP;
-    float start = panel.x + (panel.width - total) * 0.5f;
-    return (Rectangle){
-        start + (float)index * (float)(PROMO_OPT + PROMO_GAP),
-        panel.y + 58.0f,
-        (float)PROMO_OPT,
-        (float)PROMO_OPT
-    };
-}
-
-static int host_lobby_buttons(const App *app, UiButton *out, int max)
-{
-    OnlineState state = online_state(app->online);
-    int count = 0;
-    float x = (float)LOBBY_X;
-    const float y = (float)HOST_BTN_Y;
-    const float h = (float)LOBBY_BTN_H;
-
-    if (state == ONLINE_IDLE) {
-        if (count < max) out[count++] = (UiButton){ { x, y, 184.0f, h }, "OPEN ROOM", UI_ACTION_HOST_OPEN_ROOM, 0, true, false };
-        x += 184.0f + 12.0f;
-        if (count < max) out[count++] = (UiButton){ { x, y, 112.0f, h }, "BACK", UI_ACTION_LOBBY_BACK, 0, false, false };
-    } else {
-        if (count < max) out[count++] = (UiButton){ { x, y, 178.0f, h }, "CANCEL ROOM", UI_ACTION_HOST_CANCEL, 0, false, false };
-        x += 178.0f + 12.0f;
-        if (count < max) out[count++] = (UiButton){ { x, y, 112.0f, h }, "BACK", UI_ACTION_LOBBY_BACK, 0, false, false };
-    }
-    return count;
-}
-
-static int join_lobby_buttons(const App *app, UiButton *out, int max)
-{
-    OnlineState state = online_state(app->online);
-    int count = 0;
-    float x = (float)LOBBY_X;
-    const float y = (float)JOIN_BTN_Y;
-    const float h = (float)LOBBY_BTN_H;
-
-    if (state == ONLINE_CONNECTING) {
-        if (count < max) out[count++] = (UiButton){ { x, y, 186.0f, h }, "JOINING...", UI_ACTION_JOIN_SUBMIT, 0, true, true };
-        x += 186.0f + 12.0f;
-        if (count < max) out[count++] = (UiButton){ { x, y, 112.0f, h }, "CLEAR", UI_ACTION_JOIN_CLEAR, 0, false, true };
-        x += 112.0f + 12.0f;
-        if (count < max) out[count++] = (UiButton){ { x, y, 112.0f, h }, "BACK", UI_ACTION_LOBBY_BACK, 0, false, false };
-        return count;
-    }
-
-    if (count < max) out[count++] = (UiButton){ { x, y, 186.0f, h }, "TAKE A SEAT", UI_ACTION_JOIN_SUBMIT, 0, true, app->join_len != APP_CODE_LEN };
-    x += 186.0f + 12.0f;
-    if (count < max) out[count++] = (UiButton){ { x, y, 112.0f, h }, "CLEAR", UI_ACTION_JOIN_CLEAR, 0, false, app->join_len == 0 };
-    x += 112.0f + 12.0f;
-    if (count < max) out[count++] = (UiButton){ { x, y, 112.0f, h }, "BACK", UI_ACTION_LOBBY_BACK, 0, false, false };
-    return count;
-}
-
-static void table_button_action(const App *app, UiButton *out, int max, int *count_out)
+static int table_controls(const App *app, UiControl out[8])
 {
     int count = 0;
     bool online = app_table_is_online(app);
+    bool over = app_table_result(app) != GAME_RESULT_NONE;
+    bool live = app_table_live(app);
+    size_t ply = app_table_ply(app);
+    int view = app->view_ply;
+    bool clickable = !app->settings_open;
 
-    if (online && app_table_online_failed(app)) {
-        *count_out = 0;
-        return;
-    }
+    float x0 = PANEL_X + 8.0f;
+    float y0 = PANEL_Y + 6.0f;
+    float w = 34.0f;
+    float h = 32.0f;
+    float gap = 2.0f;
 
-    if (!online) {
-        if (count < max) out[count++] = (UiButton){ {0}, "NEW GAME", UI_ACTION_TABLE_NEW_GAME, 0, true, false };
-        if (count < max) out[count++] = (UiButton){ {0}, "UNDO MOVE", UI_ACTION_TABLE_UNDO, 0, false, app->local_game.count == 0 };
-        if (app_table_claimable_draw(app) != GAME_END_NONE && count < max) {
-            out[count++] = (UiButton){ {0}, "CLAIM DRAW", UI_ACTION_TABLE_CLAIM_DRAW, 0, false, false };
+#define ADD_CTRL(icon_, half_, action_, value_, enabled_)                         \
+    do {                                                                          \
+        UiControl *c_ = &out[count];                                              \
+        c_->rect = (Rectangle){x0 + (float)count * (w + gap), y0, w, h};          \
+        c_->icon = (icon_);                                                       \
+        c_->half = (half_);                                                       \
+        c_->action = (action_);                                                   \
+        c_->value = (value_);                                                     \
+        c_->enabled = clickable && (enabled_);                                    \
+        ++count;                                                                  \
+    } while (0)
+
+    ADD_CTRL(UI_ICON_FLIP, false, UI_ACTION_TABLE_FLIP, 0, true);
+    ADD_CTRL(UI_ICON_NAV_FIRST, false, UI_ACTION_TABLE_NAV, 0, view > 0);
+    ADD_CTRL(UI_ICON_NAV_PREV, false, UI_ACTION_TABLE_NAV, view - 1, view > 0);
+    ADD_CTRL(UI_ICON_NAV_NEXT, false, UI_ACTION_TABLE_NAV, view + 1, (size_t)view < ply);
+    ADD_CTRL(UI_ICON_NAV_LAST, false, UI_ACTION_TABLE_NAV, (int)ply, (size_t)view < ply);
+
+    if (!over) {
+        if (!online) {
+            bool can_undo = live && app_table_result(app) == GAME_RESULT_NONE && app->local_game.count > 0;
+            ADD_CTRL(UI_ICON_TAKEBACK, false, UI_ACTION_TABLE_UNDO, 0, can_undo);
         }
-        if (count < max) out[count++] = (UiButton){ {0}, "FLIP BOARD", UI_ACTION_TABLE_FLIP, 0, false, false };
-        if (count < max) out[count++] = (UiButton){ {0}, app->confirm_leave ? "CONFIRM LEAVE" : "LEAVE TABLE", UI_ACTION_TABLE_LEAVE, 0, false, false };
-    } else {
-        const OnlineSession *online_session = app->online;
-        GameResult result = app_table_result(app);
-        bool awaiting = online_awaiting_snapshot(online_session);
-        bool move_pending = online_move_pending(online_session);
-
-        if (awaiting) {
-            if (count < max) out[count++] = (UiButton){ {0}, "RESYNC", UI_ACTION_TABLE_RESYNC, 0, false, false };
-            if (count < max) out[count++] = (UiButton){ {0}, app->confirm_leave ? "CONFIRM LEAVE" : "LEAVE TABLE", UI_ACTION_TABLE_LEAVE, 0, false, false };
-        } else if (result == GAME_RESULT_NONE) {
-            if (online_draw_offered_to_local(online_session)) {
-                if (count < max) out[count++] = (UiButton){ {0}, "ACCEPT DRAW", UI_ACTION_TABLE_ACCEPT_DRAW, 0, true, false };
-                if (count < max) out[count++] = (UiButton){ {0}, "DECLINE DRAW", UI_ACTION_TABLE_DECLINE_DRAW, 0, false, false };
-            } else if (online_draw_offer_pending(online_session)) {
-                if (count < max) out[count++] = (UiButton){ {0}, "DRAW OFFERED...", UI_ACTION_NONE, 0, false, true };
-            } else {
-                if (count < max) out[count++] = (UiButton){ {0}, "OFFER DRAW", UI_ACTION_TABLE_OFFER_DRAW, 0, false, move_pending };
-            }
-
-            GameEndReason claim = app_table_claimable_draw(app);
-            if ((claim == GAME_END_FIFTY_MOVES_CLAIM || claim == GAME_END_THREEFOLD_REPETITION_CLAIM) &&
-                app_table_local_can_move(app) && count < max) {
-                out[count++] = (UiButton){ {0}, "CLAIM DRAW", UI_ACTION_TABLE_CLAIM_DRAW, 0, false, false };
-            }
-
-            if (count < max) out[count++] = (UiButton){ {0}, app->confirm_resign ? "CONFIRM RESIGN" : "RESIGN", UI_ACTION_TABLE_RESIGN, 0, false, false };
-            if (count < max) out[count++] = (UiButton){ {0}, "FLIP BOARD", UI_ACTION_TABLE_FLIP, 0, false, false };
-            if (count < max) out[count++] = (UiButton){ {0}, app->confirm_leave ? "CONFIRM LEAVE" : "LEAVE TABLE", UI_ACTION_TABLE_LEAVE, 0, false, false };
+        bool draw_enabled;
+        bool resign_enabled;
+        if (online) {
+            draw_enabled = live && !online_move_pending(app->online) && !online_awaiting_snapshot(app->online) &&
+                           !online_draw_offered_to_local(app->online) && !online_draw_offer_pending(app->online);
+            resign_enabled = live && !online_awaiting_snapshot(app->online);
         } else {
-            if (online_rematch_offered_to_local(online_session)) {
-                if (count < max) out[count++] = (UiButton){ {0}, "ACCEPT REMATCH", UI_ACTION_TABLE_ACCEPT_REMATCH, 0, true, false };
-                if (count < max) out[count++] = (UiButton){ {0}, "DECLINE REMATCH", UI_ACTION_TABLE_DECLINE_REMATCH, 0, false, false };
-            } else if (online_rematch_pending(online_session)) {
-                if (count < max) out[count++] = (UiButton){ {0}, "REMATCH OFFERED...", UI_ACTION_NONE, 0, false, true };
-            } else {
-                if (count < max) out[count++] = (UiButton){ {0}, "REQUEST REMATCH", UI_ACTION_TABLE_REQUEST_REMATCH, 0, true, false };
-            }
-            if (count < max) out[count++] = (UiButton){ {0}, "FLIP BOARD", UI_ACTION_TABLE_FLIP, 0, false, false };
-            if (count < max) out[count++] = (UiButton){ {0}, "LEAVE TABLE", UI_ACTION_TABLE_LEAVE, 0, false, false };
+            draw_enabled = live;
+            resign_enabled = live;
+        }
+        ADD_CTRL(UI_ICON_HALF, true, UI_ACTION_TABLE_DRAW, 0, draw_enabled);
+        ADD_CTRL(UI_ICON_FLAG, false, UI_ACTION_TABLE_RESIGN, 0, resign_enabled);
+    }
+#undef ADD_CTRL
+    return count;
+}
+
+typedef enum {
+    FOOTER_NONE = 0,
+    FOOTER_CLAIM,
+    FOOTER_PENDING,
+    FOOTER_DRAW_SENT,
+    FOOTER_DRAW_OFFERED
+} FooterKind;
+
+typedef struct {
+    FooterKind kind;
+    float height;
+    Rectangle claim;
+    Rectangle decline;
+    Rectangle accept;
+} FooterLayout;
+
+static FooterLayout footer_layout(const App *app, bool preview)
+{
+    FooterLayout f;
+    memset(&f, 0, sizeof(f));
+    if (preview || app_table_result(app) != GAME_RESULT_NONE) return f;
+
+    bool online = app_table_is_online(app);
+    if (online) {
+        if (online_draw_offered_to_local(app->online)) {
+            f.kind = FOOTER_DRAW_OFFERED;
+            f.height = 46.0f;
+            f.accept = (Rectangle){PANEL_X + 8.0f + 206.0f, PANEL_BOTTOM - 8.0f - 34.0f, 90.0f, 30.0f};
+            f.decline = (Rectangle){PANEL_X + 8.0f + 110.0f, PANEL_BOTTOM - 8.0f - 34.0f, 90.0f, 30.0f};
+            return f;
+        }
+        if (online_draw_offer_pending(app->online)) {
+            f.kind = FOOTER_DRAW_SENT;
+            f.height = 36.0f;
+            return f;
+        }
+        if (online_move_pending(app->online) || online_awaiting_snapshot(app->online)) {
+            f.kind = FOOTER_PENDING;
+            f.height = 32.0f;
+            return f;
+        }
+        GameEndReason claim = app_table_claimable_draw(app);
+        if (claim != GAME_END_NONE && app_table_local_can_move(app)) {
+            f.kind = FOOTER_CLAIM;
+            f.height = 40.0f;
+            f.claim = (Rectangle){PANEL_X + 8.0f, PANEL_BOTTOM - 8.0f - 32.0f, PANEL_W - 16.0f, 32.0f};
+            return f;
+        }
+    } else {
+        GameEndReason claim = app_table_claimable_draw(app);
+        if (claim != GAME_END_NONE &&
+            (claim == GAME_END_FIFTY_MOVES_CLAIM || claim == GAME_END_THREEFOLD_REPETITION_CLAIM)) {
+            f.kind = FOOTER_CLAIM;
+            f.height = 40.0f;
+            f.claim = (Rectangle){PANEL_X + 8.0f, PANEL_BOTTOM - 8.0f - 32.0f, PANEL_W - 16.0f, 32.0f};
         }
     }
-
-    for (int i = 0; i < count; ++i) {
-        int col = i % 2;
-        int row = i / 2;
-        out[i].rect = (Rectangle){
-            (float)PANEL_X + (float)col * (float)(BTN_W + BTN_GAP_X),
-            (float)TABLE_BTN_TOP + (float)row * (float)(BTN_H + BTN_GAP_Y),
-            (float)BTN_W,
-            (float)BTN_H
-        };
-    }
-
-    *count_out = count;
+    return f;
 }
 
-static void draw_button(const UiAssets *assets, const UiButton *button, Vector2 mouse)
-{
-    bool hovered = !button->disabled && CheckCollisionPointRec(mouse, button->rect);
-    Color fill;
-    Color border;
-    Color text;
+typedef struct {
+    int start_no;
+    int rows;
+    float top;
+} MoveListLayout;
 
-    if (button->disabled) {
-        fill = COL_PAPER_EDGE;
-        border = COL_RULE;
-        text = COL_INK_SOFT;
-    } else if (button->primary) {
-        fill = hovered ? COL_VERMILION_DK : COL_VERMILION;
-        border = fill;
-        text = COL_PAPER;
-    } else if (hovered) {
-        fill = COL_INK;
-        border = COL_INK;
-        text = COL_PAPER;
+static void move_list_layout(const App *app, float footer_h, bool preview, MoveListLayout *out)
+{
+    float top = BODY_TOP + (preview ? PREVIEW_BAR_H : 0.0f);
+    float bottom = PANEL_BOTTOM - 8.0f - footer_h;
+    int rows = (int)((bottom - top) / 26.0f);
+    if (rows < 1) rows = 1;
+    int live_ply = (int)app_table_ply(app);
+    int last_move_no = (live_ply + 1) / 2;
+    if (last_move_no < 1) last_move_no = 1;
+    int first_ply = (int)app_table_san_first_ply(app);
+    int first_move_no = (first_ply + 1) / 2;
+    if (first_move_no < 1) first_move_no = 1;
+    int start = last_move_no - rows + 1;
+    if (start < first_move_no) start = first_move_no;
+    out->start_no = start;
+    out->rows = rows;
+    out->top = top;
+}
+
+static bool move_cell_rect(const App *app, size_t ply, Rectangle *out)
+{
+    bool preview = !app_table_live(app);
+    FooterLayout footer = footer_layout(app, preview);
+    MoveListLayout layout;
+    move_list_layout(app, footer.height, preview, &layout);
+    if (ply == 0) return false;
+    int move_no = (int)((ply + 1) / 2);
+    if (move_no < layout.start_no) return false;
+    int row = move_no - layout.start_no;
+    if (row >= layout.rows) return false;
+    float y = layout.top + (float)row * 26.0f + 1.0f;
+    if ((ply & 1u) != 0) {
+        *out = (Rectangle){PANEL_X + 8.0f + 28.0f, y, 134.0f, 24.0f};
     } else {
-        fill = COL_PAPER_EDGE;
-        border = COL_INK;
-        text = COL_INK;
+        *out = (Rectangle){PANEL_X + 8.0f + 28.0f + 134.0f, y, 134.0f, 24.0f};
     }
-
-    DrawRectangle((int)button->rect.x, (int)button->rect.y, (int)button->rect.width, (int)button->rect.height, fill);
-    DrawRectangleLinesEx(button->rect, hovered ? 2.0f : 1.5f, border);
-
-    const float size = 12.5f;
-    const float spacing = 1.4f;
-    float width = text_width(assets->mono_semibold, button->label, size, spacing);
-    float height = MeasureTextEx(assets->mono_semibold, button->label, size, spacing).y;
-    draw_text(assets->mono_semibold, button->label,
-              button->rect.x + (button->rect.width - width) * 0.5f,
-              button->rect.y + (button->rect.height - height) * 0.5f + 1.0f,
-              size, spacing, text);
-}
-
-static UiAction button_hit(const UiButton *buttons, int count, float x, float y)
-{
-    Vector2 point = { x, y };
-    for (int i = 0; i < count; ++i) {
-        if (buttons[i].disabled) continue;
-        if (buttons[i].action == UI_ACTION_NONE) continue;
-        if (CheckCollisionPointRec(point, buttons[i].rect)) {
-            return (UiAction){ .type = buttons[i].action, .value = buttons[i].value, .square = SQUARE_NONE };
-        }
-    }
-    return (UiAction){0};
-}
-
-/* ---- Board geometry ---------------------------------------------------- */
-
-static Square square_from_display(int row, int col, ChessColor bottom)
-{
-    if (bottom == CHESS_WHITE) return SQUARE_MAKE(col, 7 - row);
-    return SQUARE_MAKE(7 - col, row);
-}
-
-static void display_from_square(Square sq, ChessColor bottom, int *row, int *col)
-{
-    int file = SQUARE_FILE(sq);
-    int rank = SQUARE_RANK(sq);
-    if (bottom == CHESS_WHITE) {
-        *row = 7 - rank;
-        *col = file;
-    } else {
-        *row = rank;
-        *col = 7 - file;
-    }
-}
-
-static Rectangle square_rect(Square sq, ChessColor bottom)
-{
-    int row = 0, col = 0;
-    display_from_square(sq, bottom, &row, &col);
-    return (Rectangle){
-        (float)BOARD_X + (float)col * (float)BOARD_SQUARE,
-        (float)BOARD_Y + (float)row * (float)BOARD_SQUARE,
-        (float)BOARD_SQUARE,
-        (float)BOARD_SQUARE
-    };
-}
-
-static bool board_square_at(float x, float y, ChessColor bottom, Square *out)
-{
-    if (x < (float)BOARD_X || x >= (float)(BOARD_X + BOARD_SIZE)) return false;
-    if (y < (float)BOARD_Y || y >= (float)(BOARD_Y + BOARD_SIZE)) return false;
-    int col = (int)((x - (float)BOARD_X) / (float)BOARD_SQUARE);
-    int row = (int)((y - (float)BOARD_Y) / (float)BOARD_SQUARE);
-    if (col < 0) col = 0;
-    if (col > 7) col = 7;
-    if (row < 0) row = 0;
-    if (row > 7) row = 7;
-    *out = square_from_display(row, col, bottom);
     return true;
 }
 
-static int menu_row_at(float x, float y)
+typedef struct {
+    bool preview;
+    bool incoming;
+    float score_y;
+    float reason_y;
+    float actions_y;
+    Rectangle rematch;
+    Rectangle leave;
+    Rectangle decline;
+    Rectangle accept;
+    float prompt_y;
+} ResultLayout;
+
+static ResultLayout result_layout(const App *app)
 {
-    if (x < (float)MENU_HIT_LEFT || x > (float)CONTENT_RIGHT) return -1;
-    for (int i = 0; i < APP_MENU_COUNT; ++i) {
-        float top = (float)(MENU_TOP + i * MENU_ROW_HEIGHT);
-        if (y >= top && y < top + (float)MENU_ROW_HEIGHT) return i;
+    ResultLayout r;
+    memset(&r, 0, sizeof(r));
+    r.preview = !app_table_live(app);
+    r.incoming = app_table_is_online(app) && online_rematch_offered_to_local(app->online);
+    float top = BODY_TOP + (r.preview ? PREVIEW_BAR_H : 0.0f);
+    float avail = PANEL_BOTTOM - top;
+    float total = 67.0f + (r.incoming ? 62.0f : 84.0f);
+    float start = top + (avail - total) * 0.5f;
+    if (start < top + 4.0f) start = top + 4.0f;
+    r.score_y = start;
+    r.reason_y = start + 36.0f;
+    r.actions_y = start + 67.0f;
+    if (r.incoming) {
+        r.prompt_y = r.actions_y;
+        r.decline = (Rectangle){PANEL_X + 8.0f, r.actions_y + 24.0f, 144.0f, 38.0f};
+        r.accept = (Rectangle){PANEL_X + 8.0f + 152.0f, r.actions_y + 24.0f, 144.0f, 38.0f};
+    } else {
+        r.rematch = (Rectangle){PANEL_X + 8.0f, r.actions_y, PANEL_W - 16.0f, 38.0f};
+        r.leave = (Rectangle){PANEL_X + 8.0f, r.actions_y + 46.0f, PANEL_W - 16.0f, 38.0f};
     }
-    return -1;
+    return r;
+}
+
+typedef struct {
+    Rectangle card;
+    Rectangle primary;
+    Rectangle secondary;
+    bool has_secondary;
+    Rectangle side[2];
+    Rectangle boxes[6];
+    float title_y;
+    float line_y;
+    float code_y;
+    float prompt_y;
+    float error_y;
+    float cards_y;
+    float actions_y;
+    bool busy;
+    bool error;
+} ModalLayout;
+
+static void modal_layout(const App *app, ModalLayout *out)
+{
+    memset(out, 0, sizeof(*out));
+    float card_h = 140.0f;
+    switch (app->modal) {
+    case APP_MODAL_HOST:
+        if (app->host_stage == APP_HOST_ERROR) card_h = 135.0f;
+        else card_h = 211.0f;
+        break;
+    case APP_MODAL_ROOM:
+        card_h = 206.0f;
+        break;
+    case APP_MODAL_JOIN:
+        if (app->join_stage == APP_JOIN_ENTRY) card_h = app->join_error[0] ? 215.0f : 191.0f;
+        else if (app->join_stage == APP_JOIN_CONNECTING) card_h = 175.0f;
+        else card_h = 135.0f;
+        break;
+    case APP_MODAL_RESIGN:
+    case APP_MODAL_LEAVE:
+        card_h = 105.0f;
+        break;
+    case APP_MODAL_SYS:
+        card_h = 142.0f;
+        break;
+    case APP_MODAL_NONE:
+    default:
+        break;
+    }
+
+    float x = (float)(UI_WIN_W - UI_MODAL_W) * 0.5f;
+    float y = (float)UI_WIN_H * 0.5f - card_h * 0.5f;
+    out->card = (Rectangle){x, y, (float)UI_MODAL_W, card_h};
+    out->title_y = y + 16.0f;
+    float content_x = x + 18.0f;
+    float content_w = (float)UI_MODAL_W - 36.0f;
+    float btn_w = (content_w - 9.0f) * 0.5f;
+    float btn_y = y + card_h - 18.0f - 38.0f;
+    out->actions_y = btn_y;
+    out->secondary = (Rectangle){content_x, btn_y, btn_w, 38.0f};
+    out->primary = (Rectangle){content_x + btn_w + 9.0f, btn_y, btn_w, 38.0f};
+    out->has_secondary = true;
+
+    switch (app->modal) {
+    case APP_MODAL_HOST:
+        if (app->host_stage == APP_HOST_ERROR) {
+            out->line_y = out->title_y + 31.0f;
+        } else {
+            out->cards_y = y + 45.0f;
+            float side_w = (content_w - 10.0f) * 0.5f;
+            out->side[0] = (Rectangle){content_x, out->cards_y, side_w, 96.0f};
+            out->side[1] = (Rectangle){content_x + side_w + 10.0f, out->cards_y, side_w, 96.0f};
+            out->busy = app->host_stage == APP_HOST_CREATING;
+            if (out->busy) out->has_secondary = true;
+        }
+        break;
+    case APP_MODAL_ROOM:
+        out->code_y = y + 74.0f;
+        out->prompt_y = y + 122.0f;
+        break;
+    case APP_MODAL_JOIN:
+        if (app->join_stage == APP_JOIN_ENTRY) {
+            out->prompt_y = y + 45.0f; /* label row */
+            float box_w = 54.0f;
+            float gap = 8.0f;
+            float boxes_y = y + 69.0f;
+            for (int i = 0; i < 6; ++i) {
+                out->boxes[i] = (Rectangle){content_x + (float)i * (box_w + gap), boxes_y, box_w, 52.0f};
+            }
+            out->error_y = boxes_y + 52.0f + 8.0f;
+        } else if (app->join_stage == APP_JOIN_CONNECTING) {
+            out->prompt_y = y + 76.0f;
+            out->has_secondary = false;
+            out->primary = (Rectangle){content_x, btn_y, content_w, 38.0f};
+            out->busy = true;
+        } else {
+            out->error = true;
+            out->line_y = out->title_y + 32.0f;
+        }
+        break;
+    case APP_MODAL_RESIGN:
+    case APP_MODAL_LEAVE:
+        break;
+    case APP_MODAL_SYS:
+        out->title_y = y + 22.0f;
+        out->line_y = y + 50.0f;
+        out->has_secondary = false;
+        out->primary = (Rectangle){content_x, btn_y, content_w, 38.0f};
+        break;
+    case APP_MODAL_NONE:
+    default:
+        break;
+    }
+}
+
+static Rectangle settings_header_back_rect(void)
+{
+    return (Rectangle){UI_SETTINGS_X + 8.0f, UI_SETTINGS_Y + 8.0f, 32.0f, 32.0f};
+}
+
+static Rectangle settings_header_close_rect(void)
+{
+    return (Rectangle){UI_SETTINGS_X + UI_SETTINGS_W - 40.0f, UI_SETTINGS_Y + 8.0f, 32.0f, 32.0f};
+}
+
+static Rectangle settings_theme_seg_rect(void)
+{
+    return (Rectangle){978.0f, 126.0f, 284.0f, 38.0f};
+}
+
+static Rectangle settings_theme_btn_rect(int index)
+{
+    return (Rectangle){981.0f + (float)index * 140.0f, 129.0f, 138.0f, 32.0f};
+}
+
+static Rectangle settings_swatch_rect(int index)
+{
+    int col = index % 4;
+    int row = index / 4;
+    return (Rectangle){978.0f + (float)col * 73.0f, 202.0f + (float)row * 53.0f, 65.0f, 45.0f};
+}
+
+static Rectangle settings_piece_rect(int index)
+{
+    return (Rectangle){978.0f + (float)index * 146.0f, 497.0f, 138.0f, 42.0f};
+}
+
+static Rectangle settings_sound_row_rect(void)
+{
+    return (Rectangle){978.0f, 553.0f, 284.0f, 38.0f};
+}
+
+static Rectangle settings_coords_row_rect(void)
+{
+    return (Rectangle){978.0f, 593.0f, 284.0f, 38.0f};
+}
+
+static Rectangle settings_switch_rect(float row_y)
+{
+    return (Rectangle){1226.0f, row_y + 9.0f, 36.0f, 20.0f};
+}
+
+static Rectangle chat_close_rect(void)
+{
+    return (Rectangle){UI_CHAT_X + UI_CHAT_W - 6.0f - 28.0f, UI_CHAT_Y + 5.0f, 28.0f, 28.0f};
+}
+
+static Rectangle chat_quick_rect(int index)
+{
+    float w = 53.6f;
+    return (Rectangle){UI_CHAT_X + 8.0f + (float)index * (w + 4.0f), UI_CHAT_Y + 286.0f, w, 28.0f};
+}
+
+static Rectangle chat_input_rect(void)
+{
+    return (Rectangle){UI_CHAT_X + 8.0f, UI_CHAT_Y + 320.0f, 246.0f, 32.0f};
+}
+
+static Rectangle chat_send_rect(void)
+{
+    return (Rectangle){UI_CHAT_X + 260.0f, UI_CHAT_Y + 320.0f, 32.0f, 32.0f};
+}
+
+static bool modal_hit_test(const App *app, float x, float y, UiAction *out)
+{
+    ModalLayout ml;
+    modal_layout(app, &ml);
+    if (!point_in(x, y, ml.card)) {
+        if (app->modal == APP_MODAL_SYS) return false;
+        out->type = UI_ACTION_MODAL_CLOSE;
+        return true;
+    }
+
+    switch (app->modal) {
+    case APP_MODAL_HOST:
+        if (app->host_stage == APP_HOST_ERROR) {
+            if (point_in(x, y, ml.secondary)) {
+                out->type = UI_ACTION_MODAL_CLOSE;
+                return true;
+            }
+            if (point_in(x, y, ml.primary)) {
+                out->type = UI_ACTION_HOST_OPEN;
+                return true;
+            }
+            return true;
+        }
+        if (app->host_stage == APP_HOST_SIDE) {
+            for (int i = 0; i < 2; ++i) {
+                if (point_in(x, y, ml.side[i])) {
+                    out->type = UI_ACTION_HOST_SIDE;
+                    out->value = i == 0 ? CHESS_WHITE : CHESS_BLACK;
+                    return true;
+                }
+            }
+            if (point_in(x, y, ml.secondary)) {
+                out->type = UI_ACTION_MODAL_CLOSE;
+                return true;
+            }
+            if (point_in(x, y, ml.primary)) {
+                out->type = UI_ACTION_HOST_OPEN;
+                return true;
+            }
+        }
+        return true;
+
+    case APP_MODAL_ROOM:
+        if (point_in(x, y, ml.secondary)) {
+            out->type = UI_ACTION_MODAL_CLOSE;
+            return true;
+        }
+        if (point_in(x, y, ml.primary)) {
+            out->type = UI_ACTION_ROOM_COPY;
+            return true;
+        }
+        return true;
+
+    case APP_MODAL_JOIN:
+        if (app->join_stage == APP_JOIN_CONNECTING) {
+            if (point_in(x, y, ml.primary)) out->type = UI_ACTION_MODAL_CLOSE;
+            return true;
+        }
+        if (point_in(x, y, ml.secondary)) {
+            out->type = UI_ACTION_MODAL_CLOSE;
+            return true;
+        }
+        if (point_in(x, y, ml.primary)) {
+            out->type = app->join_stage == APP_JOIN_ERROR ? UI_ACTION_JOIN_TRY_AGAIN : UI_ACTION_JOIN_SUBMIT;
+            return true;
+        }
+        return true;
+
+    case APP_MODAL_RESIGN:
+        if (point_in(x, y, ml.secondary)) {
+            out->type = UI_ACTION_MODAL_CLOSE;
+            return true;
+        }
+        if (point_in(x, y, ml.primary)) {
+            out->type = UI_ACTION_CONFIRM_RESIGN;
+            return true;
+        }
+        return true;
+
+    case APP_MODAL_LEAVE:
+        if (point_in(x, y, ml.secondary)) {
+            out->type = UI_ACTION_MODAL_CLOSE;
+            return true;
+        }
+        if (point_in(x, y, ml.primary)) {
+            out->type = UI_ACTION_CONFIRM_LEAVE;
+            return true;
+        }
+        return true;
+
+    case APP_MODAL_SYS:
+        if (point_in(x, y, ml.primary)) {
+            out->type = UI_ACTION_SYS_LEAVE;
+            return true;
+        }
+        return true;
+
+    case APP_MODAL_NONE:
+    default:
+        return false;
+    }
+}
+
+/* ---------- input ---------- */
+
+UiInput ui_poll_input(void)
+{
+    UiInput input;
+    memset(&input, 0, sizeof(input));
+    Vector2 mouse = GetMousePosition();
+    input.mouse_x = mouse.x;
+    input.mouse_y = mouse.y;
+    input.mouse_pressed = IsMouseButtonPressed(MOUSE_BUTTON_LEFT);
+    input.mouse_down = IsMouseButtonDown(MOUSE_BUTTON_LEFT);
+    input.mouse_released = IsMouseButtonReleased(MOUSE_BUTTON_LEFT);
+    input.mouse_right_pressed = IsMouseButtonPressed(MOUSE_BUTTON_RIGHT);
+    input.mouse_right_down = IsMouseButtonDown(MOUSE_BUTTON_RIGHT);
+    input.mouse_right_released = IsMouseButtonReleased(MOUSE_BUTTON_RIGHT);
+    input.key_up = IsKeyPressed(KEY_UP) || IsKeyPressed(KEY_W);
+    input.key_down = IsKeyPressed(KEY_DOWN) || IsKeyPressed(KEY_S);
+    input.key_left = IsKeyPressed(KEY_LEFT);
+    input.key_right = IsKeyPressed(KEY_RIGHT);
+    input.key_confirm = IsKeyPressed(KEY_ENTER) || IsKeyPressed(KEY_KP_ENTER);
+    input.key_back = IsKeyPressed(KEY_ESCAPE);
+    input.key_backspace = IsKeyPressed(KEY_BACKSPACE);
+    input.paste = (IsKeyDown(KEY_LEFT_CONTROL) || IsKeyDown(KEY_RIGHT_CONTROL)) && IsKeyPressed(KEY_V);
+
+    int codepoint = 0;
+    while (input.typed_count < (int)sizeof(input.typed) - 1 && (codepoint = GetCharPressed()) > 0) {
+        if (codepoint >= 32 && codepoint <= 126) {
+            input.typed[input.typed_count++] = (char)codepoint;
+        }
+    }
+    input.typed[input.typed_count] = '\0';
+    return input;
+}
+
+/* ---------- board geometry ---------- */
+
+static void display_to_square(int row, int col, ChessColor bottom, Square *out)
+{
+    int rank = (bottom == CHESS_WHITE) ? 7 - row : row;
+    int file = (bottom == CHESS_WHITE) ? col : 7 - col;
+    *out = (Square)(rank * 16 + file);
+}
+
+static void square_to_display(Square sq, ChessColor bottom, int *row, int *col)
+{
+    int rank = (int)(sq >> 4);
+    int file = (int)(sq & 7);
+    *row = (bottom == CHESS_WHITE) ? 7 - rank : rank;
+    *col = (bottom == CHESS_WHITE) ? file : 7 - file;
+}
+
+static Rectangle square_rect_for(const App *app, Square sq)
+{
+    ChessColor bottom = app_board_bottom_color(app);
+    int row = 0, col = 0;
+    square_to_display(sq, bottom, &row, &col);
+    return (Rectangle){UI_BOARD_X + (float)col * UI_SQUARE_SIZE,
+                       UI_BOARD_Y + (float)row * UI_SQUARE_SIZE,
+                       UI_SQUARE_SIZE, UI_SQUARE_SIZE};
+}
+
+bool ui_board_square_at(const App *app, float x, float y, Square *out)
+{
+    if (!out) return false;
+    if (x < (float)UI_BOARD_X || y < (float)UI_BOARD_Y ||
+        x >= (float)(UI_BOARD_X + UI_BOARD_SIZE) || y >= (float)(UI_BOARD_Y + UI_BOARD_SIZE)) {
+        return false;
+    }
+    int col = (int)((x - (float)UI_BOARD_X) / (float)UI_SQUARE_SIZE);
+    int row = (int)((y - (float)UI_BOARD_Y) / (float)UI_SQUARE_SIZE);
+    if (col < 0 || col > 7 || row < 0 || row > 7) return false;
+    display_to_square(row, col, app_board_bottom_color(app), out);
+    return true;
+}
+
+static void promotion_column(const App *app, float *x_out, float *y_out)
+{
+    const Position *pos = app_table_position(app);
+    ChessColor promoting = pos ? pos->side_to_move : CHESS_WHITE;
+    Rectangle dest = square_rect_for(app, app->promotion.to);
+    *x_out = dest.x;
+    *y_out = (promoting == CHESS_WHITE) ? (float)UI_BOARD_Y
+                                        : (float)(UI_BOARD_Y + UI_BOARD_SIZE - 280);
+}
+
+bool ui_promotion_option_at(const App *app, float x, float y, PieceType *out)
+{
+    if (!app->promotion.active) return false;
+    float px = 0.0f, py = 0.0f;
+    promotion_column(app, &px, &py);
+    static const PieceType order[4] = { PIECE_QUEEN, PIECE_KNIGHT, PIECE_ROOK, PIECE_BISHOP };
+    for (int i = 0; i < 4; ++i) {
+        Rectangle r = {px, py + (float)i * 70.0f, 70.0f, 70.0f};
+        if (point_in(x, y, r)) {
+            if (out) *out = order[i];
+            return true;
+        }
+    }
+    return false;
+}
+
+/* ---------- hit testing ---------- */
+
+static UiAction make_action(UiActionType type, int value)
+{
+    UiAction a;
+    a.type = type;
+    a.value = value;
+    a.square = SQUARE_NONE;
+    return a;
 }
 
 UiAction ui_hit_test(float x, float y, const App *app)
 {
-    if (!app) return (UiAction){0};
-    Vector2 point = { x, y };
+    UiAction none = make_action(UI_ACTION_NONE, 0);
 
-    switch (app->screen) {
-    case APP_SCREEN_MENU: {
-        int item = menu_row_at(x, y);
-        if (item >= 0) return (UiAction){ .type = UI_ACTION_MENU_ITEM, .value = item, .square = SQUARE_NONE };
-        return (UiAction){0};
+    if (app->modal != APP_MODAL_NONE) {
+        UiAction action = none;
+        if (modal_hit_test(app, x, y, &action)) return action;
+        if (app->modal != APP_MODAL_NONE) return none;
     }
 
-    case APP_SCREEN_HOST_LOBBY: {
-        if (online_state(app->online) == ONLINE_IDLE) {
-            for (int color = 0; color < 2; ++color) {
-                if (CheckCollisionPointRec(point, host_color_rect(color))) {
-                    return (UiAction){ .type = UI_ACTION_HOST_COLOR, .value = color, .square = SQUARE_NONE };
-                }
+    if (app->screen == APP_SCREEN_TABLE && app->promotion.active) {
+        PieceType promo = PIECE_NONE;
+        if (ui_promotion_option_at(app, x, y, &promo)) {
+            return make_action(UI_ACTION_TABLE_PROMOTION, (int)promo);
+        }
+        return make_action(UI_ACTION_TABLE_PROMOTION_CANCEL, 0);
+    }
+
+    if (point_in(x, y, top_gear_rect())) {
+        return make_action(UI_ACTION_SETTINGS_TOGGLE, 0);
+    }
+    if (app->screen == APP_SCREEN_TABLE && app_table_is_online(app) && point_in(x, y, top_chat_rect())) {
+        return make_action(UI_ACTION_CHAT_TOGGLE, 0);
+    }
+    if (point_in(x, y, top_brand_rect())) {
+        return make_action(UI_ACTION_BRAND_HOME, 0);
+    }
+
+    if (app->settings_open) {
+        if (!point_in(x, y, (Rectangle){(float)UI_SETTINGS_X, (float)UI_SETTINGS_Y,
+                                        (float)UI_SETTINGS_W, (float)UI_SETTINGS_H})) {
+            return make_action(UI_ACTION_SETTINGS_CLOSE, 0);
+        }
+        if (point_in(x, y, settings_header_back_rect()) || point_in(x, y, settings_header_close_rect())) {
+            return make_action(UI_ACTION_SETTINGS_CLOSE, 0);
+        }
+        for (int i = 0; i < 2; ++i) {
+            if (point_in(x, y, settings_theme_btn_rect(i))) return make_action(UI_ACTION_SETTINGS_THEME, i);
+        }
+        for (int i = 0; i < board_theme_count(); ++i) {
+            if (point_in(x, y, settings_swatch_rect(i))) return make_action(UI_ACTION_SETTINGS_BOARD, i);
+        }
+        for (int i = 0; i < 2; ++i) {
+            if (point_in(x, y, settings_piece_rect(i))) return make_action(UI_ACTION_SETTINGS_PIECES, i);
+        }
+        if (point_in(x, y, settings_sound_row_rect())) return make_action(UI_ACTION_SETTINGS_SOUND, 0);
+        if (point_in(x, y, settings_coords_row_rect())) return make_action(UI_ACTION_SETTINGS_COORDINATES, 0);
+        return none;
+    }
+
+    if (app->chat_open && app->screen == APP_SCREEN_TABLE && app_table_is_online(app)) {
+        Rectangle chat = {(float)UI_CHAT_X, (float)UI_CHAT_Y, (float)UI_CHAT_W, (float)UI_CHAT_H};
+        if (point_in(x, y, chat)) {
+            if (point_in(x, y, chat_close_rect())) return make_action(UI_ACTION_CHAT_CLOSE, 0);
+            for (int i = 0; i < 5; ++i) {
+                if (point_in(x, y, chat_quick_rect(i))) return make_action(UI_ACTION_CHAT_QUICK, i);
             }
-        }
-        UiButton buttons[4];
-        int count = host_lobby_buttons(app, buttons, 4);
-        return button_hit(buttons, count, x, y);
-    }
-
-    case APP_SCREEN_JOIN_LOBBY: {
-        UiButton buttons[4];
-        int count = join_lobby_buttons(app, buttons, 4);
-        return button_hit(buttons, count, x, y);
-    }
-
-    case APP_SCREEN_TABLE: {
-        if (app_table_online_failed(app)) {
-            if (CheckCollisionPointRec(point, failed_button_rect())) {
-                return (UiAction){ .type = UI_ACTION_TABLE_RETURN_MENU, .square = SQUARE_NONE };
-            }
-            return (UiAction){0};
-        }
-
-        if (app->promotion.active) {
-            for (int i = 0; i < 4; ++i) {
-                if (CheckCollisionPointRec(point, promotion_option_rect(i))) {
-                    return (UiAction){ .type = UI_ACTION_PROMOTION, .value = (int)PROMO_ORDER[i], .square = SQUARE_NONE };
-                }
-            }
-            return (UiAction){0};
-        }
-
-        UiButton buttons[8];
-        int button_count = 0;
-        table_button_action(app, buttons, 8, &button_count);
-        UiAction action = button_hit(buttons, button_count, x, y);
-        if (action.type != UI_ACTION_NONE) return action;
-
-        Square square = SQUARE_NONE;
-        if (board_square_at(x, y, app_board_bottom_color(app), &square)) {
-            return (UiAction){ .type = UI_ACTION_TABLE_SQUARE, .square = square };
-        }
-        return (UiAction){0};
-    }
-    }
-
-    return (UiAction){0};
-}
-
-/* ---- Menu screen ------------------------------------------------------- */
-
-static const char *const MENU_TITLES[APP_MENU_COUNT] = {
-    "Local table",
-    "Host a game",
-    "Join a game",
-    "Quit",
-};
-
-static const char *const MENU_DESCRIPTIONS[APP_MENU_COUNT] = {
-    "Two players, one board, no wires.",
-    "Open a table and share its code.",
-    "Enter a code and take the other chair.",
-    "Fold the board for now.",
-};
-
-static void draw_menu_masthead(const UiAssets *assets)
-{
-    DrawRectangle(LEFT_MARGIN, 53, 8, 8, COL_VERMILION);
-    draw_text(assets->mono_semibold, "MATCH SHEET", 80.0f, 50.0f, 12.5f, 2.0f, COL_INK);
-    draw_text_right(assets->mono_regular, "VOL. I  \xC2\xB7  No. 01", (float)RIGHT_MARGIN, 50.0f, 12.5f, 1.2f, COL_INK_SOFT);
-
-    draw_text(assets->display, "C-hess", 60.0f, 66.0f, 152.0f, 0.0f, COL_INK);
-    draw_text(assets->display_italic, "A chess bulletin for two players.", 74.0f, 230.0f, 30.0f, 0.0f, COL_INK_SOFT);
-
-    DrawRectangle(LEFT_MARGIN, 298, RIGHT_MARGIN - LEFT_MARGIN, 2, COL_INK);
-    DrawRectangle(LEFT_MARGIN, 304, RIGHT_MARGIN - LEFT_MARGIN, 1, COL_RULE);
-    DrawRectangle(DIVIDER_X, DIVIDER_TOP, 1, DIVIDER_BOTTOM - DIVIDER_TOP, COL_RULE);
-}
-
-static void draw_board_motif(const UiAssets *assets)
-{
-    draw_text(assets->mono_medium, "FIG. 1 \xE2\x80\x94 THE TABLE, BEFORE ANYONE SITS DOWN.",
-              (float)MOTIF_X, (float)CAPTION_Y, 11.5f, 0.8f, COL_INK_SOFT);
-
-    for (int row = 0; row < 8; ++row) {
-        for (int col = 0; col < 8; ++col) {
-            int x = MOTIF_X + col * MOTIF_SQUARE;
-            int y = MOTIF_Y + row * MOTIF_SQUARE;
-            bool light = ((row + col) % 2) == 0;
-            DrawRectangle(x, y, MOTIF_SQUARE, MOTIF_SQUARE, light ? COL_BOARD_LIGHT : COL_BOARD_DARK);
-        }
-    }
-    DrawRectangleLinesEx((Rectangle){ (float)MOTIF_X, (float)MOTIF_Y, (float)MOTIF_SIZE, (float)MOTIF_SIZE },
-                         1.5f, COL_INK);
-
-    for (int col = 0; col < 8; ++col) {
-        char file[2] = { (char)('a' + col), '\0' };
-        float width = text_width(assets->mono_regular, file, 11.0f, 0.5f);
-        float x = (float)(MOTIF_X + col * MOTIF_SQUARE) + (float)MOTIF_SQUARE * 0.5f - width * 0.5f;
-        draw_text(assets->mono_regular, file, x, (float)(MOTIF_Y + MOTIF_SIZE + 6), 11.0f, 0.5f, COL_INK_SOFT);
-    }
-    for (int row = 0; row < 8; ++row) {
-        char rank[2] = { (char)('8' - row), '\0' };
-        float width = text_width(assets->mono_regular, rank, 11.0f, 0.5f);
-        float x = (float)MOTIF_X - 10.0f - width;
-        float y = (float)(MOTIF_Y + row * MOTIF_SQUARE) + (float)MOTIF_SQUARE * 0.5f - 6.0f;
-        draw_text(assets->mono_regular, rank, x, y, 11.0f, 0.5f, COL_INK_SOFT);
-    }
-}
-
-static void draw_menu_contents(const UiAssets *assets, const App *app)
-{
-    draw_text(assets->mono_semibold, "CONTENTS", (float)CONTENT_X, (float)CAPTION_Y, 12.5f, 2.2f, COL_INK);
-    draw_text_right(assets->mono_regular, "FOUR WAYS TO SIT DOWN", (float)CONTENT_RIGHT, (float)CAPTION_Y,
-                    11.5f, 1.2f, COL_INK_SOFT);
-    DrawRectangle(CONTENT_X, 350, CONTENT_RIGHT - CONTENT_X, 1, COL_INK);
-
-    for (int i = 0; i < APP_MENU_COUNT; ++i) {
-        int top = MENU_TOP + i * MENU_ROW_HEIGHT;
-        float mix = app->menu_mix[i];
-        if (mix < 0.0f) mix = 0.0f;
-        if (mix > 1.0f) mix = 1.0f;
-
-        if (mix > 0.01f) {
-            DrawRectangle(MENU_HIT_LEFT, top + 12, 4, MENU_ROW_HEIGHT - 26, Fade(COL_VERMILION, mix));
-        }
-
-        char number[8];
-        (void)snprintf(number, sizeof(number), "%02d", i + 1);
-        Color number_color = ColorLerp(COL_INK_SOFT, COL_VERMILION, mix);
-        draw_text(assets->mono_medium, number, (float)CONTENT_X, (float)(top + 23), 12.5f, 1.0f, number_color);
-
-        float title_x = (float)(CONTENT_X + 46) + mix * 10.0f;
-        draw_text(assets->display, MENU_TITLES[i], title_x, (float)(top + 4), 40.0f, 0.0f, COL_INK);
-        draw_text(assets->mono_regular, MENU_DESCRIPTIONS[i], title_x, (float)(top + 51), 13.5f, 0.0f, COL_INK_SOFT);
-
-        int rule_y = top + MENU_ROW_HEIGHT - 1;
-        DrawRectangle(CONTENT_X, rule_y, CONTENT_RIGHT - CONTENT_X, 1, COL_RULE);
-        if (mix > 0.01f) {
-            DrawRectangle(CONTENT_X, rule_y - 1, (int)(160.0f * mix), 2, COL_VERMILION);
-        }
-    }
-}
-
-static void draw_menu_footer(const UiAssets *assets, const App *app)
-{
-    if (app->notice[0] != '\0') {
-        draw_text_fit(assets->mono_medium, app->notice, (float)CONTENT_X, (float)FOOTER_Y, 11.5f, 0.2f,
-                      COL_VERMILION_DK, 516.0f);
-        return;
-    }
-    draw_text(assets->mono_regular, "UP / DOWN  CHOOSE   \xC2\xB7   ENTER  OPEN   \xC2\xB7   ESC  QUIT",
-              (float)CONTENT_X, (float)FOOTER_Y, 11.5f, 0.4f, COL_INK_SOFT);
-}
-
-static void draw_menu_screen(const UiAssets *assets, const App *app)
-{
-    DrawRectangle(LEFT_MARGIN, TOP_RULE_Y, RIGHT_MARGIN - LEFT_MARGIN, 1, COL_RULE);
-    DrawRectangle(LEFT_MARGIN, BOTTOM_RULE_Y, RIGHT_MARGIN - LEFT_MARGIN, 1, COL_RULE);
-    draw_menu_masthead(assets);
-    draw_board_motif(assets);
-    draw_menu_contents(assets, app);
-    draw_menu_footer(assets, app);
-}
-
-/* ---- Lobby screens ----------------------------------------------------- */
-
-static void draw_lobby_note(const UiAssets *assets, const char *headline, const char *const *lines, int line_count)
-{
-    DrawRectangle(LOBBY_COLUMN_RULE, 124, 1, 632, COL_RULE);
-    draw_text(assets->mono_semibold, "A NOTE ON THE TABLE", (float)LOBBY_NOTE_X, 140.0f, 11.5f, 2.0f, COL_INK);
-    DrawRectangle(LOBBY_NOTE_X, 166, 452, 1, COL_RULE);
-    draw_text(assets->display_italic, headline, (float)(LOBBY_NOTE_X - 2), 188.0f, 34.0f, 0.0f, COL_INK);
-    float y = 256.0f;
-    for (int i = 0; i < line_count; ++i) {
-        if (lines[i][0] != '\0') {
-            draw_text(assets->mono_regular, lines[i], (float)LOBBY_NOTE_X, y, 13.5f, 0.1f, COL_INK_SOFT);
-        }
-        y += 25.0f;
-    }
-}
-
-static void draw_host_lobby(const UiAssets *assets, const App *app, Vector2 mouse)
-{
-    OnlineState state = online_state(app->online);
-    draw_sheet_header(assets, "HOST A GAME");
-
-    draw_text(assets->mono_semibold, "HOST A GAME", (float)LOBBY_X, 126.0f, 12.5f, 2.2f, COL_INK);
-    draw_text(assets->display, "Set the table.", 76.0f, 148.0f, 64.0f, 0.0f, COL_INK);
-    draw_text(assets->mono_regular, "Open a room, share the code, and wait for your opponent.",
-              (float)LOBBY_X, 230.0f, 13.5f, 0.0f, COL_INK_SOFT);
-    DrawRectangle(LOBBY_X, 260, 600, 1, COL_RULE);
-
-    draw_text(assets->mono_semibold, "YOUR SIDE", (float)LOBBY_X, 288.0f, 12.0f, 2.0f, COL_INK);
-    for (int color = 0; color < 2; ++color) {
-        Rectangle rect = host_color_rect(color);
-        bool selected = app->host_choice == color;
-        bool hovered = state == ONLINE_IDLE && CheckCollisionPointRec(mouse, rect);
-        Color fill = selected ? COL_VERMILION_TINT : (hovered ? COL_PAPER_EDGE : COL_PAPER_LIGHT);
-
-        DrawRectangleRec(rect, fill);
-        DrawRectangleLinesEx(rect, selected ? 2.5f : 1.5f, selected ? COL_VERMILION : (hovered ? COL_INK : COL_RULE));
-
-        const Texture2D *king = &assets->pieces[color][PIECE_KING];
-        DrawTexturePro(*king, (Rectangle){ 0, 0, (float)king->width, (float)king->height },
-                       (Rectangle){ rect.x + 14.0f, rect.y + 12.0f, 52.0f, 52.0f }, (Vector2){ 0, 0 }, 0.0f, WHITE);
-
-        draw_text(assets->display, color == CHESS_WHITE ? "White" : "Black", rect.x + 80.0f, rect.y + 10.0f, 29.0f, 0.0f, COL_INK);
-        draw_text(assets->mono_regular, color == CHESS_WHITE ? "You open the game." : "You answer White's move.",
-                  rect.x + 80.0f, rect.y + 45.0f, 11.5f, 0.0f, COL_INK_SOFT);
-
-        if (selected) {
-            DrawRectangle((int)(rect.x + rect.width - 22.0f), (int)(rect.y + 15.0f), 8, 8, COL_VERMILION);
+            if (point_in(x, y, chat_send_rect())) return make_action(UI_ACTION_CHAT_SEND, 0);
+            return none;
         }
     }
 
-    draw_text(assets->mono_semibold, "ROOM CODE", (float)LOBBY_X, 432.0f, 12.0f, 2.0f, COL_INK);
-    const char *code = online_room_code(app->online);
-    for (int i = 0; i < APP_CODE_LEN; ++i) {
-        Rectangle rect = {
-            (float)HOST_CODE_X + (float)i * (float)HOST_CODE_STEP,
-            (float)HOST_CODE_Y,
-            (float)HOST_CODE_W,
-            (float)HOST_CODE_H
-        };
-        bool has_code = state == ONLINE_HOST_WAITING && code[i] != '\0';
-        Color fill = has_code ? COL_PAPER_LIGHT : COL_PAPER;
-        Color border = has_code ? COL_INK : COL_RULE;
-        DrawRectangleRec(rect, fill);
-        DrawRectangleLinesEx(rect, has_code ? 1.8f : 1.2f, border);
-        if (has_code) {
-            char ch[2] = { code[i], '\0' };
-            draw_text_centered(assets->mono_semibold, ch, rect.x + rect.width * 0.5f, rect.y + 18.0f, 44.0f, 0.0f, COL_INK);
+    if (app->screen == APP_SCREEN_HOME) {
+        if (app->relay_editing) {
+            if (point_in(x, y, relay_save_rect())) return make_action(UI_ACTION_RELAY_SAVE, 0);
+            if (point_in(x, y, relay_cancel_rect())) return make_action(UI_ACTION_RELAY_CANCEL, 0);
+            return none;
+        }
+        if (point_in(x, y, home_action_rect(0))) return make_action(UI_ACTION_HOME_LOCAL, 0);
+        if (point_in(x, y, home_action_rect(1))) return make_action(UI_ACTION_HOME_HOST, 0);
+        if (point_in(x, y, home_action_rect(2))) return make_action(UI_ACTION_HOME_JOIN, 0);
+        if (y >= 512.0f && y <= 560.0f && x >= 462.0f && x <= 780.0f) {
+            return make_action(UI_ACTION_RELAY_EDIT, 0);
+        }
+        return none;
+    }
+
+    /* Table screen. */
+    Square sq = SQUARE_NONE;
+    if (ui_board_square_at(app, x, y, &sq)) {
+        UiAction action = make_action(UI_ACTION_TABLE_SQUARE, 0);
+        action.square = sq;
+        return action;
+    }
+
+    UiControl controls[8];
+    int control_count = table_controls(app, controls);
+    for (int i = 0; i < control_count; ++i) {
+        if (point_in(x, y, controls[i].rect)) {
+            if (!controls[i].enabled) return none;
+            return make_action(controls[i].action, controls[i].value);
         }
     }
 
-    if (state == ONLINE_HOST_WAITING) {
-        draw_text(assets->mono_medium, "Share this code. Waiting for your opponent to join...",
-                  (float)LOBBY_X, 560.0f, 13.0f, 0.2f, COL_INK_SOFT);
-    } else if (state == ONLINE_CONNECTING) {
-        draw_text(assets->mono_medium, "Opening the room...", (float)LOBBY_X, 560.0f, 13.0f, 0.2f, COL_INK_SOFT);
+    if (app_table_result(app) != GAME_RESULT_NONE) {
+        ResultLayout rl = result_layout(app);
+        if (rl.preview && point_in(x, y, preview_return_rect())) {
+            return make_action(UI_ACTION_TABLE_RETURN_LIVE, 0);
+        }
+        if (rl.incoming) {
+            if (point_in(x, y, rl.decline)) return make_action(UI_ACTION_TABLE_DECLINE_REMATCH, 0);
+            if (point_in(x, y, rl.accept)) return make_action(UI_ACTION_TABLE_ACCEPT_REMATCH, 0);
+        } else {
+            if (point_in(x, y, rl.rematch)) return make_action(UI_ACTION_TABLE_REMATCH, 0);
+            if (point_in(x, y, rl.leave)) return make_action(UI_ACTION_TABLE_LEAVE, 0);
+        }
     } else {
-        draw_text(assets->display_italic, "A code appears here when you open the room.",
-                  (float)LOBBY_X, 556.0f, 23.0f, 0.0f, COL_INK_SOFT);
-    }
-
-    draw_text(assets->mono_medium, "RELAY", (float)LOBBY_X, 620.0f, 11.5f, 1.8f, COL_INK_SOFT);
-    char relay_line[APP_RELAY_HOST_CAP + APP_RELAY_PORT_CAP + 4];
-    (void)snprintf(relay_line, sizeof(relay_line), "%s:%s", app->relay_host, app->relay_port);
-    draw_text(assets->mono_medium, relay_line, (float)LOBBY_X + 72.0f, 618.0f, 13.0f, 0.4f, COL_INK);
-
-    if (app->notice[0] != '\0') {
-        draw_text_fit(assets->mono_medium, app->notice, (float)LOBBY_X, 652.0f, 13.0f, 0.2f, COL_VERMILION_DK, 620.0f);
-    }
-
-    UiButton buttons[4];
-    int count = host_lobby_buttons(app, buttons, 4);
-    for (int i = 0; i < count; ++i) draw_button(assets, &buttons[i], mouse);
-
-    static const char *const note_lines[] = {
-        "Every move your opponent sends is",
-        "checked against the rules before",
-        "the board moves.",
-        "",
-        "If either chair is pulled away,",
-        "the table folds.",
-    };
-    draw_lobby_note(assets, "The host keeps the score.", note_lines, 6);
-}
-
-static void draw_join_lobby(const UiAssets *assets, const App *app, Vector2 mouse)
-{
-    OnlineState state = online_state(app->online);
-    draw_sheet_header(assets, "JOIN A GAME");
-
-    draw_text(assets->mono_semibold, "JOIN A GAME", (float)LOBBY_X, 126.0f, 12.5f, 2.2f, COL_INK);
-    draw_text(assets->display, "Take the other chair.", 76.0f, 148.0f, 64.0f, 0.0f, COL_INK);
-    draw_text(assets->mono_regular, "Type the six-character code your host sent you.",
-              (float)LOBBY_X, 230.0f, 13.5f, 0.0f, COL_INK_SOFT);
-    DrawRectangle(LOBBY_X, 260, 600, 1, COL_RULE);
-
-    for (int i = 0; i < APP_CODE_LEN; ++i) {
-        Rectangle rect = {
-            (float)JOIN_BOX_X + (float)i * (float)JOIN_BOX_STEP,
-            (float)JOIN_BOX_Y,
-            (float)JOIN_BOX_W,
-            (float)JOIN_BOX_H
-        };
-        bool filled = i < app->join_len;
-        bool active = state == ONLINE_IDLE && i == app->join_len;
-        Color border = active ? COL_VERMILION : (filled ? COL_INK : COL_RULE);
-        DrawRectangleRec(rect, COL_PAPER_LIGHT);
-        DrawRectangleLinesEx(rect, active ? 2.2f : 1.5f, border);
-        if (filled) {
-            char ch[2] = { app->join_code[i], '\0' };
-            draw_text_centered(assets->display, ch, rect.x + rect.width * 0.5f, rect.y + 13.0f, 52.0f, 0.0f, COL_INK);
-        } else if (active) {
-            DrawRectangle((int)(rect.x + 24.0f), (int)(rect.y + rect.height - 14.0f), 14, 3, COL_VERMILION);
+        bool preview = !app_table_live(app);
+        if (preview && point_in(x, y, preview_return_rect())) {
+            return make_action(UI_ACTION_TABLE_RETURN_LIVE, 0);
+        }
+        FooterLayout footer = footer_layout(app, preview);
+        if (footer.kind == FOOTER_CLAIM && point_in(x, y, footer.claim)) {
+            return make_action(UI_ACTION_TABLE_CLAIM, 0);
+        }
+        if (footer.kind == FOOTER_DRAW_OFFERED) {
+            if (point_in(x, y, footer.decline)) return make_action(UI_ACTION_TABLE_DECLINE_DRAW, 0);
+            if (point_in(x, y, footer.accept)) return make_action(UI_ACTION_TABLE_ACCEPT_DRAW, 0);
         }
     }
 
-    if (app->notice[0] != '\0') {
-        draw_text_fit(assets->mono_medium, app->notice, (float)LOBBY_X, 404.0f, 13.0f, 0.2f, COL_VERMILION_DK, 620.0f);
-    } else if (state == ONLINE_CONNECTING) {
-        draw_text(assets->mono_medium, "Knocking on the relay...", (float)LOBBY_X, 404.0f, 13.0f, 0.2f, COL_INK_SOFT);
-    } else {
-        draw_text(assets->mono_regular, "Letters and digits only. The code never uses I, O, 0, or 1.",
-                  (float)LOBBY_X, 404.0f, 12.5f, 0.2f, COL_INK_SOFT);
+    /* Move list cells. */
+    size_t live = app_table_ply(app);
+    for (size_t ply = 1; ply <= live; ++ply) {
+        Rectangle cell;
+        if (!move_cell_rect(app, ply, &cell)) continue;
+        if (point_in(x, y, cell)) return make_action(UI_ACTION_TABLE_NAV, (int)ply);
     }
 
-    draw_text(assets->mono_medium, "RELAY", (float)LOBBY_X, 456.0f, 11.5f, 1.8f, COL_INK_SOFT);
-    char relay_line[APP_RELAY_HOST_CAP + APP_RELAY_PORT_CAP + 4];
-    (void)snprintf(relay_line, sizeof(relay_line), "%s:%s", app->relay_host, app->relay_port);
-    draw_text(assets->mono_medium, relay_line, (float)LOBBY_X + 72.0f, 454.0f, 13.0f, 0.4f, COL_INK);
-
-    UiButton buttons[4];
-    int count = join_lobby_buttons(app, buttons, 4);
-    for (int i = 0; i < count; ++i) draw_button(assets, &buttons[i], mouse);
-
-    static const char *const note_lines[] = {
-        "White opens the game. Your host",
-        "checks every move against the rules",
-        "before it counts.",
-        "",
-        "If the relay or the other player",
-        "drops away, the table folds.",
-    };
-    draw_lobby_note(assets, "Sit down; the host calls the moves.", note_lines, 6);
+    return none;
 }
 
-/* ---- Table screen ------------------------------------------------------ */
+/* ---------- drawing: top bar / home ---------- */
 
-static void draw_piece(const UiAssets *assets, Piece piece, float x, float y, float size)
+static void draw_top_bar(const UiAssets *assets, const App *app, const UiPalette *pal, Vector2 mouse)
+{
+    /* Brand */
+    round_rect(24.0f, 12.0f, 28.0f, 28.0f, 7.0f, pal->green);
+    draw_text_centered(assets->sans_semibold, "C", 38.0f, 26.0f, 19.0f, pal->white);
+    draw_text_vcenter(assets->sans_semibold, "C-hess", 61.0f, 26.0f, 19.0f, pal->text);
+    float word_right = 61.0f + text_width(assets->sans_semibold, "C-hess", 19.0f);
+
+    if (app->screen == APP_SCREEN_TABLE && app_table_is_online(app)) {
+        const char *code = app_room_code(app);
+        if (code && code[0] != '\0') {
+            draw_text_vcenter(assets->mono_medium, code, word_right + 14.0f, 26.0f, 11.5f, pal->muted);
+        }
+        Rectangle chat = top_chat_rect();
+        if (point_in(mouse.x, mouse.y, chat) || app->chat_open) {
+            round_rect(chat.x, chat.y, chat.width, chat.height, 4.0f, pal->hover);
+        }
+        ui_icon_draw(UI_ICON_CHAT, chat.x + chat.width * 0.5f, chat.y + chat.height * 0.5f, 19.0f, pal->text);
+    }
+
+    Rectangle gear = top_gear_rect();
+    if (point_in(mouse.x, mouse.y, gear) || app->settings_open) {
+        round_rect(gear.x, gear.y, gear.width, gear.height, 4.0f, pal->hover);
+    }
+    ui_icon_draw(UI_ICON_GEAR, gear.x + gear.width * 0.5f, gear.y + gear.height * 0.5f, 19.0f, pal->text);
+}
+
+static void draw_home(const UiAssets *assets, const App *app, const UiPalette *pal, Vector2 mouse)
+{
+    draw_text(assets->sans_semibold, "Play", (float)UI_HOME_X + 2.0f, 272.0f, 30.0f, pal->text);
+
+    static const char *const labels[3] = { "Local table", "Host a game", "Join with code" };
+    for (int i = 0; i < 3; ++i) {
+        Rectangle r = home_action_rect(i);
+        bool hover = point_in(mouse.x, mouse.y, r) && !app->relay_editing;
+        panel_box(r.x, r.y, r.width, r.height, 6.0f, hover ? pal->hover : pal->panel, pal->border);
+        draw_text_vcenter(assets->sans_medium, labels[i], r.x + 18.0f, r.y + r.height * 0.5f, 15.0f, pal->text);
+    }
+
+    float relay_y = 524.5f + 15.0f;
+    if (app->relay_editing) {
+        draw_text_vcenter(assets->sans_regular, "Relay", 462.0f, relay_y, 12.0f, pal->muted);
+        Rectangle input = relay_input_rect();
+        panel_box(input.x, input.y, input.width, input.height, 4.0f,
+                  pal->bg, pal->selection);
+        draw_text_vcenter(assets->mono_regular, app->relay_draft, input.x + 8.0f, input.y + input.height * 0.5f, 12.0f,
+                          app->relay_draft[0] ? pal->text : pal->muted);
+        Rectangle save = relay_save_rect();
+        round_rect(save.x, save.y, save.width, save.height, 4.0f, pal->green);
+        draw_text_centered(assets->sans_semibold, "Save", save.x + save.width * 0.5f, save.y + save.height * 0.5f,
+                           12.0f, pal->white);
+        Rectangle cancel = relay_cancel_rect();
+        draw_text_centered(assets->sans_medium, "Cancel", cancel.x + cancel.width * 0.5f,
+                           cancel.y + cancel.height * 0.5f, 12.0f, pal->muted);
+        if (app->relay_error[0] != '\0') {
+            draw_text(assets->sans_regular, app->relay_error, 462.0f, 560.0f, 12.0f, pal->danger_text);
+        }
+    } else {
+        draw_text_vcenter(assets->sans_regular, "Relay", 462.0f, relay_y, 12.0f, pal->muted);
+        float width = text_width(assets->sans_regular, "Relay", 12.0f);
+        char address[APP_RELAY_HOST_CAP + APP_RELAY_PORT_CAP + 4];
+        (void)snprintf(address, sizeof(address), "%s:%s", app->relay_host, app->relay_port);
+        float addr_x = 462.0f + width + 8.0f;
+        draw_text_vcenter(assets->mono_regular, address, addr_x, relay_y, 12.0f, pal->text);
+        float addr_w = text_width(assets->mono_regular, address, 12.0f);
+        Rectangle edit = {addr_x + addr_w + 8.0f, relay_y - 12.0f, 24.0f, 24.0f};
+        if (point_in(mouse.x, mouse.y, edit)) {
+            round_rect(edit.x, edit.y, edit.width, edit.height, 4.0f, pal->hover);
+        }
+        ui_icon_draw(UI_ICON_EDIT, edit.x + 12.0f, edit.y + 12.0f, 15.0f, pal->muted);
+    }
+}
+
+/* ---------- drawing: board ---------- */
+
+static void draw_piece_texture(const UiAssets *assets, int piece_set, Piece piece, float x, float y, float size,
+                               float alpha, Color tint)
 {
     if (piece == PIECE_EMPTY) return;
-    const Texture2D *texture = &assets->pieces[PIECE_COLOR(piece)][PIECE_TYPE(piece)];
-    DrawTexturePro(*texture, (Rectangle){ 0, 0, (float)texture->width, (float)texture->height },
-                   (Rectangle){ x, y, size, size }, (Vector2){ 0, 0 }, 0.0f, WHITE);
+    int color = (int)PIECE_COLOR(piece);
+    int type = (int)PIECE_TYPE(piece);
+    Texture2D tex = assets->pieces[piece_set][color][type];
+    if (!IsTextureValid(tex)) return;
+    Color t = color_alpha(tint, alpha);
+    DrawTexturePro(tex, (Rectangle){0, 0, (float)tex.width, (float)tex.height},
+                   (Rectangle){x, y, size, size}, (Vector2){0, 0}, 0.0f, t);
 }
 
-static void draw_board(const UiAssets *assets, const App *app, Vector2 mouse)
+static char file_char(int file)
 {
-    const Position *pos = app_table_position(app);
-    ChessColor bottom = app_board_bottom_color(app);
-    bool local_turn = pos != NULL && app_table_local_can_move(app);
-    Square hover_square = SQUARE_NONE;
-    bool hover_valid = !app->promotion.active && board_square_at(mouse.x, mouse.y, bottom, &hover_square);
+    return (char)('a' + file);
+}
 
+static char rank_char(int rank)
+{
+    return (char)('1' + rank);
+}
+
+static void draw_arrow(Vector2 from, Vector2 to, float thickness, float head_len, float head_w, Color color)
+{
+    float dx = to.x - from.x;
+    float dy = to.y - from.y;
+    float len = sqrtf(dx * dx + dy * dy);
+    if (len < 1.0f) return;
+    float ux = dx / len;
+    float uy = dy / len;
+    Vector2 start = {from.x + ux * 10.0f, from.y + uy * 10.0f};
+    Vector2 tip = {to.x - ux * 6.0f, to.y - uy * 6.0f};
+    DrawLineEx(start, tip, thickness, color);
+    Vector2 base = {tip.x - ux * head_len, tip.y - uy * head_len};
+    Vector2 left = {base.x - uy * head_w * 0.5f, base.y + ux * head_w * 0.5f};
+    Vector2 right = {base.x + uy * head_w * 0.5f, base.y - ux * head_w * 0.5f};
+    float cross = (left.x - tip.x) * (right.y - tip.y) - (left.y - tip.y) * (right.x - tip.x);
+    if (cross > 0.0f) DrawTriangle(tip, right, left, color);
+    else DrawTriangle(tip, left, right, color);
+}
+
+static void draw_board(const UiAssets *assets, const App *app, const UiPalette *pal, Vector2 mouse)
+{
+    const BoardTheme *theme = board_theme_at(app->board_theme);
+    if (!theme) theme = board_theme_at(0);
+
+    Position pos;
+    const Position *view_pos = app_view_position(app);
+    if (view_pos) pos = *view_pos;
+    else memset(&pos, 0, sizeof(pos));
+
+    ChessColor bottom = app_board_bottom_color(app);
+    bool live = app_table_live(app);
+    GameResult result = app_table_result(app);
+    bool interactive = live && result == GAME_RESULT_NONE && app_table_local_can_move(app) &&
+                       !app->promotion.active && app->modal == APP_MODAL_NONE && !app->settings_open;
+
+    /* Squares */
     for (int row = 0; row < 8; ++row) {
         for (int col = 0; col < 8; ++col) {
-            int x = BOARD_X + col * BOARD_SQUARE;
-            int y = BOARD_Y + row * BOARD_SQUARE;
-            bool light = ((row + col) % 2) == 0;
-            DrawRectangle(x, y, BOARD_SQUARE, BOARD_SQUARE, light ? COL_BOARD_LIGHT : COL_BOARD_DARK);
+            Color c = ((row + col) % 2 == 0) ? theme->light : theme->dark;
+            DrawRectangle(UI_BOARD_X + col * UI_SQUARE_SIZE, UI_BOARD_Y + row * UI_SQUARE_SIZE,
+                          UI_SQUARE_SIZE, UI_SQUARE_SIZE, c);
         }
     }
 
-    if (pos) {
-        Square last_from = SQUARE_NONE;
-        Square last_to = SQUARE_NONE;
-        if (app_table_last_move(app, &last_from, &last_to)) {
-            Color last_color = (Color){ 0xF2, 0xC2, 0x6B, 70 };
-            Rectangle r1 = square_rect(last_from, bottom);
-            Rectangle r2 = square_rect(last_to, bottom);
-            DrawRectangleRec(r1, last_color);
-            DrawRectangleRec(r2, last_color);
-        }
+    /* Last move highlight at the viewed ply. */
+    Square last_from = SQUARE_NONE, last_to = SQUARE_NONE;
+    if (app_table_last_move_at(app, (size_t)app->view_ply, &last_from, &last_to)) {
+        Rectangle r1 = square_rect_for(app, last_from);
+        Rectangle r2 = square_rect_for(app, last_to);
+        DrawRectangle((int)r1.x, (int)r1.y, (int)r1.width, (int)r1.height, theme->last);
+        DrawRectangle((int)r2.x, (int)r2.y, (int)r2.width, (int)r2.height, theme->last);
+    }
 
-        if (app_table_in_check(app)) {
-            Square king = position_find_king(pos, pos->side_to_move);
-            if (king != SQUARE_NONE) {
-                Rectangle kr = square_rect(king, bottom);
-                DrawRectangleRec(kr, (Color){ 0xC5, 0x48, 0x2F, 75 });
+    /* Selection highlight */
+    if (live && app->has_selection && app->view_ply == (int)app_table_ply(app)) {
+        Rectangle sel = square_rect_for(app, app->selected);
+        DrawRectangle((int)sel.x, (int)sel.y, (int)sel.width, (int)sel.height, pal->selection_square);
+    }
+
+    /* Checked king radial + badge (under pieces, badge over). */
+    Square king_sq = SQUARE_NONE;
+    if (position_in_check(&pos, pos.side_to_move)) {
+        for (int i = 0; i < 128; ++i) {
+            if (SQUARE_IS_VALID((Square)i) && pos.board[i] == PIECE_MAKE(pos.side_to_move, PIECE_KING)) {
+                king_sq = (Square)i;
+                break;
             }
         }
-
-        if (app->has_selection && SQUARE_IS_VALID(app->selected)) {
-            Rectangle sr = square_rect(app->selected, bottom);
-            DrawRectangleRec(sr, (Color){ 0xC5, 0x48, 0x2F, 70 });
-            Rectangle inset = { sr.x + 2.0f, sr.y + 2.0f, sr.width - 4.0f, sr.height - 4.0f };
-            DrawRectangleLinesEx(inset, 3.0f, COL_VERMILION);
+        if (SQUARE_IS_VALID(king_sq)) {
+            Rectangle kr = square_rect_for(app, king_sq);
+            Vector2 center = {kr.x + kr.width * 0.5f, kr.y + kr.height * 0.5f};
+            DrawCircleGradient(center, kr.width * 0.66f, pal->check_red,
+                               (Color){150, 30, 30, 230});
         }
+    }
 
-        if (hover_valid && local_turn && hover_square != app->selected) {
-            Rectangle hr = square_rect(hover_square, bottom);
-            Rectangle inset = { hr.x + 2.0f, hr.y + 2.0f, hr.width - 4.0f, hr.height - 4.0f };
-            DrawRectangleLinesEx(inset, 1.5f, (Color){ 0x1C, 0x1A, 0x16, 75 });
+    /* Pieces */
+    bool dragging_source_visible = false;
+    Square drag_from = SQUARE_NONE;
+    if (app->drag.active && app->drag.dragging) {
+        drag_from = app->drag.from;
+        dragging_source_visible = true;
+    }
+    for (int i = 0; i < 128; ++i) {
+        if (!SQUARE_IS_VALID((Square)i)) continue;
+        Piece piece = pos.board[i];
+        if (piece == PIECE_EMPTY) continue;
+        if (dragging_source_visible && (Square)i == drag_from) continue;
+        Rectangle r = square_rect_for(app, (Square)i);
+        float piece_size = 62.0f;
+        draw_piece_texture(assets, app->piece_set, piece, r.x + (r.width - piece_size) * 0.5f,
+                           r.y + (r.height - piece_size) * 0.5f, piece_size, 1.0f, WHITE);
+    }
+
+    /* Drag hover over a legal target */
+    if (app->drag.active && app->drag.dragging && SQUARE_IS_VALID(app->drag.hover) && interactive) {
+        Move legal[CHESS_MAX_MOVES];
+        size_t count = app_table_legal_moves(app, legal, CHESS_MAX_MOVES);
+        bool legal_target = false;
+        for (size_t i = 0; i < count; ++i) {
+            if (legal[i].from == app->drag.from && legal[i].to == app->drag.hover) {
+                legal_target = true;
+                break;
+            }
         }
+        if (legal_target) {
+            Rectangle hr = square_rect_for(app, app->drag.hover);
+            DrawRectangle((int)hr.x, (int)hr.y, (int)hr.width, (int)hr.height, pal->drag_hover);
+        }
+    }
+    /* Legal target dots/rings */
+    if (live && app->has_selection && app->view_ply == (int)app_table_ply(app) && interactive) {
+        Move legal[CHESS_MAX_MOVES];
+        size_t count = app_table_legal_moves(app, legal, CHESS_MAX_MOVES);
+        bool drawn[128] = {false};
+        for (size_t i = 0; i < count; ++i) {
+            if (legal[i].from != app->selected) continue;
+            Square to = legal[i].to;
+            if (!SQUARE_IS_VALID(to) || drawn[to]) continue;
+            drawn[to] = true;
+            Rectangle tr = square_rect_for(app, to);
+            Vector2 center = {tr.x + tr.width * 0.5f, tr.y + tr.height * 0.5f};
+            bool capture = pos.board[to] != PIECE_EMPTY;
+            if (!capture) {
+                /* en passant target is an empty square occupied by an adjacent enemy pawn */
+                int rank = (int)(to >> 4);
+                int file = (int)(to & 7);
+                if (file > 0 && pos.board[to - 1] == PIECE_MAKE((ChessColor)(pos.side_to_move ^ 1u), PIECE_PAWN)) capture = true;
+                if (file < 7 && pos.board[to + 1] == PIECE_MAKE((ChessColor)(pos.side_to_move ^ 1u), PIECE_PAWN)) capture = true;
+                (void)rank;
+            }
+            if (capture) {
+                DrawRing(center, 24.0f, 30.0f, 0.0f, 360.0f, 32, (Color){18, 18, 15, 77});
+            } else {
+                DrawCircleV(center, 9.0f, (Color){18, 18, 15, 77});
+            }
+        }
+    }
 
+    /* Check badge over the king piece */
+    if (SQUARE_IS_VALID(king_sq)) {
+        Rectangle kr = square_rect_for(app, king_sq);
+        Vector2 badge = {kr.x + 13.0f, kr.y + 13.0f};
+        DrawCircleV(badge, 10.0f, (Color){255, 255, 255, 240});
+        DrawCircleV(badge, 8.5f, (Color){126, 24, 24, 255});
+        draw_text_centered(assets->sans_semibold, "!", badge.x, badge.y, 11.0f, WHITE);
+    }
+
+    /* Coordinates */
+    if (app->coordinates) {
         for (int row = 0; row < 8; ++row) {
             for (int col = 0; col < 8; ++col) {
-                Square sq = square_from_display(row, col, bottom);
-                Piece piece = pos->board[sq];
-                if (piece == PIECE_EMPTY) continue;
-                float x = (float)BOARD_X + (float)col * (float)BOARD_SQUARE + 2.0f;
-                float y = (float)BOARD_Y + (float)row * (float)BOARD_SQUARE + 2.0f;
-                draw_piece(assets, piece, x, y, (float)BOARD_SQUARE - 4.0f);
-            }
-        }
-
-        if (app->has_selection && SQUARE_IS_VALID(app->selected) && local_turn) {
-            Move legal[CHESS_MAX_MOVES];
-            size_t count = app_table_legal_moves(app, legal, CHESS_MAX_MOVES);
-            bool seen[128] = { false };
-            Piece moving = pos->board[app->selected];
-            for (size_t i = 0; i < count; ++i) {
-                Move move = legal[i];
-                if (move.from != app->selected || move.to >= 128 || seen[move.to]) continue;
-                seen[move.to] = true;
-
-                bool capture = pos->board[move.to] != PIECE_EMPTY ||
-                               (PIECE_TYPE(moving) == PIECE_PAWN && move.to == pos->ep &&
-                                SQUARE_FILE(move.to) != SQUARE_FILE(move.from));
-                Rectangle tr = square_rect(move.to, bottom);
-                Vector2 center = { tr.x + tr.width * 0.5f, tr.y + tr.height * 0.5f };
-                if (capture) {
-                    DrawRing(center, 29.0f, 35.0f, 0.0f, 360.0f, 44, COL_VERMILION);
-                } else {
-                    DrawCircleV(center, 8.0f, (Color){ 0x1C, 0x1A, 0x16, 95 });
+                bool light_sq = ((row + col) % 2 == 0);
+                Color coord_color = light_sq ? theme->coord_light : theme->coord_dark;
+                float x = (float)UI_BOARD_X + (float)col * UI_SQUARE_SIZE;
+                float y = (float)UI_BOARD_Y + (float)row * UI_SQUARE_SIZE;
+                if (row == 7) {
+                    Square sq;
+                    display_to_square(row, col, bottom, &sq);
+                    char label[2] = { file_char((int)(sq & 7)), '\0' };
+                    float w = text_width(assets->sans_semibold, label, 10.0f);
+                    draw_text(assets->sans_semibold, label, x + (float)UI_SQUARE_SIZE - w - 4.0f,
+                              y + (float)UI_SQUARE_SIZE - 14.0f, 10.0f, coord_color);
+                }
+                if (col == 7) {
+                    Square sq;
+                    display_to_square(row, col, bottom, &sq);
+                    char label[2] = { rank_char((int)(sq >> 4)), '\0' };
+                    draw_text(assets->sans_semibold, label, x + (float)UI_SQUARE_SIZE - 12.0f, y + 4.0f, 10.0f,
+                              coord_color);
                 }
             }
         }
     }
 
-    DrawRectangleLinesEx((Rectangle){ (float)BOARD_X, (float)BOARD_Y, (float)BOARD_SIZE, (float)BOARD_SIZE },
-                         1.5f, COL_INK);
-
-    for (int col = 0; col < 8; ++col) {
-        int file_index = (bottom == CHESS_WHITE) ? col : 7 - col;
-        char file[2] = { (char)('a' + file_index), '\0' };
-        float width = text_width(assets->mono_regular, file, 11.5f, 0.5f);
-        float x = (float)BOARD_X + ((float)col + 0.5f) * (float)BOARD_SQUARE - width * 0.5f;
-        draw_text(assets->mono_regular, file, x, (float)(BOARD_Y + BOARD_SIZE + 7), 11.5f, 0.5f, COL_INK_SOFT);
+    /* Annotations */
+    Color annot = color_alpha(pal->annot, 0.88f);
+    Color annot_preview = color_alpha(pal->annot, 0.70f);
+    for (int i = 0; i < app->annotation_count; ++i) {
+        const AppAnnotation *a = &app->annotations[i];
+        if (a->kind == APP_ANNOT_CIRCLE) {
+            Rectangle r = square_rect_for(app, a->from);
+            Vector2 center = {r.x + r.width * 0.5f, r.y + r.height * 0.5f};
+            DrawRing(center, 24.2f, 29.8f, 0.0f, 360.0f, 32, annot);
+        } else if (SQUARE_IS_VALID(a->to) && a->from != a->to) {
+            Rectangle fr = square_rect_for(app, a->from);
+            Rectangle tr = square_rect_for(app, a->to);
+            draw_arrow((Vector2){fr.x + 35.0f, fr.y + 35.0f}, (Vector2){tr.x + 35.0f, tr.y + 35.0f},
+                       9.5f, 25.0f, 26.0f, annot);
+        }
     }
-    for (int row = 0; row < 8; ++row) {
-        int rank_index = (bottom == CHESS_WHITE) ? 7 - row : row;
-        char rank[2] = { (char)('1' + rank_index), '\0' };
-        float width = text_width(assets->mono_regular, rank, 11.5f, 0.5f);
-        float x = (float)BOARD_X - 10.0f - width;
-        float y = (float)BOARD_Y + ((float)row + 0.5f) * (float)BOARD_SQUARE - 6.0f;
-        draw_text(assets->mono_regular, rank, x, y, 11.5f, 0.5f, COL_INK_SOFT);
-    }
-}
-
-static const char *table_notice_text(const App *app, bool *is_error)
-{
-    *is_error = false;
-    if (app->notice[0] != '\0') {
-        *is_error = true;
-        return app->notice;
-    }
-    if (!app_table_is_online(app)) return "";
-
-    const OnlineSession *session = app->online;
-    const char *message = online_message(session);
-    if (message[0] != '\0') {
-        *is_error = true;
-        return message;
-    }
-    if (online_awaiting_snapshot(session) && !online_move_pending(session)) return "Waiting for the host...";
-    if (online_move_pending(session)) return "Move sent. Waiting for the host to confirm...";
-    if (app_table_result(app) == GAME_RESULT_NONE && !app_table_local_can_move(app)) return "Waiting for your opponent...";
-    return "";
-}
-
-static void draw_table_panel(const UiAssets *assets, const App *app, Vector2 mouse)
-{
-    const bool online = app_table_is_online(app);
-    const Position *pos = app_table_position(app);
-    const size_t ply = app_table_ply(app);
-    const GameResult result = app_table_result(app);
-    const ChessColor local = app_table_local_color(app);
-
-    draw_text(assets->mono_semibold, "THE GAME", (float)PANEL_X, 112.0f, 12.5f, 2.2f, COL_INK);
-    char ply_text[32];
-    if (pos) (void)snprintf(ply_text, sizeof(ply_text), "PLY %zu", ply);
-    else (void)snprintf(ply_text, sizeof(ply_text), "PLY -");
-    draw_text_right(assets->mono_regular, ply_text, (float)PANEL_RIGHT, 112.0f, 11.5f, 1.2f, COL_INK_SOFT);
-
-    const char *headline = "Waiting for the host...";
-    if (pos) {
-        if (result == GAME_RESULT_WHITE_WINS) headline = "White wins.";
-        else if (result == GAME_RESULT_BLACK_WINS) headline = "Black wins.";
-        else if (result == GAME_RESULT_DRAW) headline = "A draw.";
-        else if (app_table_in_check(app)) headline = pos->side_to_move == CHESS_WHITE ? "White is in check." : "Black is in check.";
-        else headline = pos->side_to_move == CHESS_WHITE ? "White to move." : "Black to move.";
-    }
-    draw_text_fit(assets->display, headline, (float)PANEL_X, 136.0f, 36.0f, 0.0f, COL_INK, 480.0f);
-
-    char subline[160];
-    if (!online) {
-        (void)snprintf(subline, sizeof(subline), "LOCAL TABLE  \xC2\xB7  YOU PLAY BOTH SIDES");
-    } else {
-        const char *role = online_is_host(app->online) ? "HOST" : "GUEST";
-        (void)snprintf(subline, sizeof(subline), "%s  \xC2\xB7  YOU ARE %s  \xC2\xB7  ROOM %s",
-                       role, local == CHESS_WHITE ? "WHITE" : "BLACK", online_room_code(app->online));
-    }
-    draw_text_fit(assets->mono_medium, subline, (float)PANEL_X, 186.0f, 12.0f, 0.8f, COL_INK_SOFT, 480.0f);
-
-    DrawRectangle(PANEL_X, 210, PANEL_RIGHT - PANEL_X, 1, COL_RULE);
-
-    draw_text(assets->mono_semibold, "MOVE SHEET", (float)PANEL_X, 222.0f, 12.5f, 2.2f, COL_INK);
-
-    size_t count = app_table_san_count(app);
-    size_t first = app_table_san_first_ply(app);
-    if (count == 0) {
-        draw_text(assets->display_italic, "No moves yet.", (float)PANEL_X, 250.0f, 24.0f, 0.0f, COL_INK_SOFT);
-    } else {
-        size_t last_ply = first + count - 1;
-        size_t last_move_no = (last_ply + 1) / 2;
-        size_t first_move_no = last_move_no > 10 ? last_move_no - 9 : 1;
-        float row_y = 252.0f;
-
-        for (size_t move_no = first_move_no; move_no <= last_move_no; ++move_no) {
-            char number[24];
-            (void)snprintf(number, sizeof(number), "%zu.", move_no);
-            draw_text_right(assets->mono_regular, number, (float)PANEL_X + 36.0f, row_y + 7.0f, 12.0f, 0.2f, COL_INK_SOFT);
-
-            for (int side = 0; side < 2; ++side) {
-                size_t wanted = move_no * 2 - 1 + (size_t)side;
-                if (wanted < first || wanted >= first + count) continue;
-                char san[32];
-                if (!app_table_san_at(app, wanted - first, san, sizeof(san))) continue;
-                bool latest = wanted == last_ply;
-                draw_text(assets->display, san,
-                          (float)PANEL_X + 48.0f + (float)side * 132.0f, row_y,
-                          23.0f, 0.0f, latest ? COL_VERMILION_DK : COL_INK);
-            }
-            row_y += 25.0f;
+    if (app->annot_dragging && SQUARE_IS_VALID(app->annot_from)) {
+        if (SQUARE_IS_VALID(app->annot_to) && app->annot_to != app->annot_from) {
+            Rectangle fr = square_rect_for(app, app->annot_from);
+            Rectangle tr = square_rect_for(app, app->annot_to);
+            draw_arrow((Vector2){fr.x + 35.0f, fr.y + 35.0f}, (Vector2){tr.x + 35.0f, tr.y + 35.0f},
+                       9.5f, 25.0f, 26.0f, annot_preview);
+        } else {
+            Rectangle r = square_rect_for(app, app->annot_from);
+            Vector2 center = {r.x + r.width * 0.5f, r.y + r.height * 0.5f};
+            DrawRing(center, 24.2f, 29.8f, 0.0f, 360.0f, 32, annot_preview);
         }
     }
 
-    DrawRectangle(PANEL_X, 510, PANEL_RIGHT - PANEL_X, 1, COL_RULE);
+    /* Promotion overlay */
+    if (app->promotion.active) {
+        DrawRectangle(UI_BOARD_X, UI_BOARD_Y, UI_BOARD_SIZE, UI_BOARD_SIZE, (Color){0, 0, 0, 120});
+        float px = 0.0f, py = 0.0f;
+        promotion_column(app, &px, &py);
+        panel_box(px, py, 70.0f, 280.0f, 0.0f, pal->panel, pal->border_strong);
+        static const PieceType order[4] = { PIECE_QUEEN, PIECE_KNIGHT, PIECE_ROOK, PIECE_BISHOP };
+        ChessColor promoting = pos.side_to_move;
+        for (int i = 0; i < 4; ++i) {
+            Rectangle cell = {px, py + (float)i * 70.0f, 70.0f, 70.0f};
+            if (point_in(mouse.x, mouse.y, cell)) {
+                DrawRectangle((int)cell.x + 1, (int)cell.y, 68, 70, pal->raised);
+            }
+            Piece piece = PIECE_MAKE(promoting, order[i]);
+            draw_piece_texture(assets, app->piece_set, piece, cell.x + 7.0f, cell.y + 7.0f, 56.0f, 1.0f, WHITE);
+        }
+    }
 
-    UiButton buttons[8];
-    int button_count = 0;
-    table_button_action(app, buttons, 8, &button_count);
-    for (int i = 0; i < button_count; ++i) draw_button(assets, &buttons[i], mouse);
-
-    bool is_error = false;
-    const char *note = table_notice_text(app, &is_error);
-    if (note[0] != '\0') {
-        draw_text_fit(assets->mono_medium, note, (float)PANEL_X, 686.0f, 12.5f, 0.2f,
-                      is_error ? COL_VERMILION_DK : COL_INK_SOFT, 480.0f);
+    /* Drag ghost */
+    if (app->drag.active && app->drag.dragging) {
+        Piece piece = pos.board[drag_from];
+        if (piece != PIECE_EMPTY) {
+            draw_piece_texture(assets, app->piece_set, piece,
+                               (float)app->drag.current_x - 32.0f, (float)app->drag.current_y - 32.0f,
+                               64.0f, 0.92f, WHITE);
+        }
     }
 }
 
-static void draw_promotion_modal(const UiAssets *assets, const App *app, Vector2 mouse)
+/* ---------- drawing: rail ---------- */
+
+static const char *format_clock_text(char *buf, size_t cap, uint32_t ms)
 {
-    if (!app->promotion.active) return;
-
-    DrawRectangle(BOARD_X, BOARD_Y, BOARD_SIZE, BOARD_SIZE, Fade(COL_PAPER, 0.50f));
-
-    Rectangle panel = promotion_panel_rect();
-    DrawRectangle((int)panel.x + 5, (int)panel.y + 5, (int)panel.width, (int)panel.height, COL_PAPER_EDGE);
-    DrawRectangleRec(panel, COL_PAPER);
-    DrawRectangleLinesEx(panel, 2.0f, COL_INK);
-
-    draw_text(assets->mono_semibold, "PROMOTE TO", panel.x + 20.0f, panel.y + 16.0f, 11.5f, 2.0f, COL_INK);
-    draw_text_right(assets->mono_regular, "ESC CANCELS", panel.x + panel.width - 20.0f, panel.y + 16.0f,
-                    10.5f, 1.2f, COL_INK_SOFT);
-
-    ChessColor color = CHESS_WHITE;
-    const Position *pos = app_table_position(app);
-    if (pos && SQUARE_IS_VALID(app->promotion.from)) {
-        Piece pawn = pos->board[app->promotion.from];
-        if (pawn != PIECE_EMPTY) color = PIECE_COLOR(pawn);
-    }
-
-    for (int i = 0; i < 4; ++i) {
-        Rectangle rect = promotion_option_rect(i);
-        bool hovered = CheckCollisionPointRec(mouse, rect);
-        DrawRectangleRec(rect, hovered ? COL_VERMILION_TINT : COL_PAPER_LIGHT);
-        DrawRectangleLinesEx(rect, hovered ? 2.5f : 1.5f, hovered ? COL_VERMILION : COL_INK);
-        draw_piece(assets, PIECE_MAKE(color, PROMO_ORDER[i]), rect.x + 4.0f, rect.y + 4.0f, rect.width - 8.0f);
-    }
-}
-
-static void draw_table_failure(const UiAssets *assets, const App *app, Vector2 mouse)
-{
-    if (!app_table_online_failed(app)) return;
-
-    DrawRectangle(0, 0, UI_WIDTH, UI_HEIGHT, Fade(COL_PAPER, 0.88f));
-
-    Rectangle panel = { (float)FAILED_X, (float)FAILED_Y, (float)FAILED_W, (float)FAILED_H };
-    DrawRectangle((int)panel.x + 6, (int)panel.y + 6, (int)panel.width, (int)panel.height, COL_PAPER_EDGE);
-    DrawRectangleRec(panel, COL_PAPER);
-    DrawRectangleLinesEx(panel, 2.0f, COL_INK);
-
-    draw_text_centered(assets->mono_semibold, "THE TABLE IS CLOSED", (float)UI_WIDTH * 0.5f, panel.y + 24.0f,
-                       11.5f, 2.2f, COL_INK);
-
-    const char *message = online_message(app->online);
-    if (message[0] == '\0') message = "The connection was lost.";
-    draw_text_fit_centered(assets->display, message, (float)UI_WIDTH * 0.5f, panel.y + 58.0f, 34.0f, 0.0f,
-                           COL_INK, panel.width - 56.0f);
-    draw_text_centered(assets->display_italic, "The game could not continue.", (float)UI_WIDTH * 0.5f,
-                       panel.y + 108.0f, 22.0f, 0.0f, COL_INK_SOFT);
-
-    UiButton button = { failed_button_rect(), "RETURN TO MENU", UI_ACTION_TABLE_RETURN_MENU, 0, true, false };
-    draw_button(assets, &button, mouse);
-}
-
-static void draw_table_screen(const UiAssets *assets, const App *app, Vector2 mouse)
-{
-    if (!app_table_is_online(app)) {
-        draw_sheet_header(assets, "LOCAL TABLE");
+    if (ms < 10000u) {
+        unsigned tenths = ms / 100u;
+        unsigned minutes = tenths / 600u;
+        unsigned seconds = (tenths / 10u) % 60u;
+        unsigned tenth = tenths % 10u;
+        (void)snprintf(buf, cap, "%02u:%02u.%u", minutes, seconds, tenth);
     } else {
-        char header[64];
-        (void)snprintf(header, sizeof(header), "ONLINE  \xC2\xB7  %s  \xC2\xB7  YOU ARE %s",
-                       online_is_host(app->online) ? "HOST" : "GUEST",
-                       app_table_local_color(app) == CHESS_WHITE ? "WHITE" : "BLACK");
-        draw_sheet_header(assets, header);
+        unsigned total_seconds = ms / 1000u;
+        unsigned minutes = total_seconds / 60u;
+        unsigned seconds = total_seconds % 60u;
+        (void)snprintf(buf, cap, "%02u:%02u", minutes, seconds);
     }
-
-    draw_board(assets, app, mouse);
-    draw_table_panel(assets, app, mouse);
-    draw_promotion_modal(assets, app, mouse);
-    draw_table_failure(assets, app, mouse);
+    return buf;
 }
 
-/* ---- Public API -------------------------------------------------------- */
+static void draw_clock_block(const UiAssets *assets, const App *app, const UiPalette *pal,
+                             float block_y, ChessColor color, const char *name)
+{
+    draw_text_vcenter(assets->sans_medium, name, UI_RAIL_X + 2.0f, block_y + 9.0f, 13.0f, pal->muted);
+
+    Rectangle clock = {UI_RAIL_X, block_y + 22.0f, UI_RAIL_W, 60.0f};
+    bool clock_active = app_table_clock_active(app);
+    bool low = false;
+    uint32_t ms = 0;
+    if (clock_active) {
+        ms = app_table_clock_ms(app, color);
+        low = ms < 10000u;
+    }
+
+    panel_box(clock.x, clock.y, clock.width, clock.height, 6.0f,
+              low ? pal->low_bg : pal->panel, low ? pal->low_border : pal->border);
+
+    ChessColor running = CHESS_WHITE;
+    if (clock_active && app_table_clock_running(app, &running) && running == color &&
+        app_table_result(app) == GAME_RESULT_NONE) {
+        DrawRectangle((int)clock.x + 4, (int)clock.y, (int)clock.width - 8, 3, pal->lime);
+    }
+
+    if (!clock_active) {
+        draw_text_vcenter(assets->sans_regular, "\xE2\x88\x9E", clock.x + 16.0f, clock.y + clock.height * 0.5f,
+                          32.0f, pal->muted);
+    } else {
+        char buf[32];
+        format_clock_text(buf, sizeof(buf), ms);
+        draw_text_vcenter(assets->mono_medium, buf, clock.x + 16.0f, clock.y + clock.height * 0.5f, 40.0f,
+                          low ? pal->low_text : pal->text);
+    }
+}
+
+static void draw_button_box(const UiAssets *assets, const UiPalette *pal, Rectangle r, const char *label,
+                            int style, bool disabled, bool hovered, bool spinner)
+{
+    /* style: 0 secondary, 1 primary green, 2 danger, 3 ghost */
+    Color fill = pal->raised;
+    Color border = pal->border;
+    Color text = pal->text;
+    if (style == 1) {
+        fill = hovered ? pal->green_hover : pal->green;
+        border = fill;
+        text = pal->white;
+    } else if (style == 2) {
+        fill = hovered ? pal->danger_hover : pal->danger;
+        border = fill;
+        text = pal->white;
+    } else if (style == 0) {
+        fill = hovered ? pal->hover : pal->raised;
+    } else {
+        fill = hovered ? pal->hover : (Color){0, 0, 0, 0};
+        border = (Color){0, 0, 0, 0};
+    }
+    if (disabled) {
+        fill = color_alpha(fill, 0.45f);
+        border = color_alpha(border, 0.45f);
+        text = color_alpha(text, 0.45f);
+    }
+    if (border.a > 0) panel_box(r.x, r.y, r.width, r.height, 5.0f, fill, border);
+    else round_rect(r.x, r.y, r.width, r.height, 5.0f, fill);
+    float cy = r.y + r.height * 0.5f;
+    if (spinner) {
+        float tw = text_width(assets->sans_semibold, label, 13.5f);
+        draw_spinner(r.x + r.width * 0.5f - tw * 0.5f - 10.0f, cy, 6.0f, text);
+        draw_text_centered(assets->sans_semibold, label, r.x + r.width * 0.5f + 4.0f, cy, 13.5f, text);
+    } else {
+        draw_text_centered(assets->sans_semibold, label, r.x + r.width * 0.5f, cy, 13.5f, text);
+    }
+}
+
+static void draw_result_block(const UiAssets *assets, const App *app, const UiPalette *pal, Vector2 mouse)
+{
+    ResultLayout rl = result_layout(app);
+    if (rl.preview) {
+        size_t live = app_table_ply(app);
+        char counter[32];
+        (void)snprintf(counter, sizeof(counter), "%d / %d", app->view_ply, (int)live);
+        draw_text_vcenter(assets->mono_regular, counter, PANEL_X + 12.0f, BODY_TOP + 17.0f, 11.5f, pal->muted);
+        Rectangle ret = preview_return_rect();
+        bool hover = point_in(mouse.x, mouse.y, ret);
+        draw_button_box(assets, pal, ret, "Return to live", 0, false, hover, false);
+    }
+
+    GameResult result = app_table_result(app);
+    const char *score = "1-0";
+    if (result == GAME_RESULT_BLACK_WINS) score = "0-1";
+    else if (result == GAME_RESULT_DRAW) score = "\xC2\xBD\xE2\x80\x93\xC2\xBD";
+    char reason[96];
+    app_table_reason_text(app, reason, sizeof(reason));
+
+    draw_text_centered(assets->mono_semibold, score, PANEL_X + PANEL_W * 0.5f, rl.score_y + 15.0f, 26.0f, pal->text);
+    draw_text_centered(assets->sans_regular, reason, PANEL_X + PANEL_W * 0.5f, rl.reason_y + 8.0f, 12.5f, pal->muted);
+
+    if (rl.incoming) {
+        draw_text_centered(assets->sans_medium, "Rematch?", PANEL_X + PANEL_W * 0.5f, rl.prompt_y + 10.0f, 13.0f,
+                           pal->text);
+        bool dh = point_in(mouse.x, mouse.y, rl.decline);
+        bool ah = point_in(mouse.x, mouse.y, rl.accept);
+        draw_button_box(assets, pal, rl.decline, "Decline", 0, false, dh, false);
+        draw_button_box(assets, pal, rl.accept, "Accept", 1, false, ah, false);
+    } else {
+        bool pending = app_table_is_online(app) && online_rematch_pending(app->online);
+        bool rh = point_in(mouse.x, mouse.y, rl.rematch);
+        bool lh = point_in(mouse.x, mouse.y, rl.leave);
+        draw_button_box(assets, pal, rl.rematch, "Rematch", 1, pending, rh, pending);
+        draw_button_box(assets, pal, rl.leave, "Leave", 0, false, lh, false);
+    }
+}
+
+static void draw_active_panel(const UiAssets *assets, const App *app, const UiPalette *pal, Vector2 mouse)
+{
+    bool preview = !app_table_live(app);
+    FooterLayout footer = footer_layout(app, preview);
+    size_t live = app_table_ply(app);
+
+    if (preview) {
+        char counter[32];
+        (void)snprintf(counter, sizeof(counter), "%d / %d", app->view_ply, (int)live);
+        draw_text_vcenter(assets->mono_regular, counter, PANEL_X + 12.0f, BODY_TOP + 17.0f, 11.5f, pal->muted);
+        Rectangle ret = preview_return_rect();
+        bool hover = point_in(mouse.x, mouse.y, ret);
+        draw_button_box(assets, pal, ret, "Return to live", 0, false, hover, false);
+    }
+
+    if (live == 0 && !preview) {
+        float cy = BODY_TOP + 80.0f;
+        if (app_table_is_online(app)) {
+            ChessColor local = app_table_local_color(app);
+            const char *hint = (local == CHESS_WHITE) ? "You are White \xC2\xB7 Your move"
+                                                      : "You are Black \xC2\xB7 Opponent's move";
+            draw_text_centered(assets->sans_medium, hint, PANEL_X + PANEL_W * 0.5f, cy, 14.0f, pal->muted);
+        } else {
+            draw_text_centered(assets->sans_regular, "White to move", PANEL_X + PANEL_W * 0.5f, cy, 13.0f, pal->muted);
+        }
+    } else {
+        MoveListLayout layout;
+        move_list_layout(app, footer.height, preview, &layout);
+        int live_ply = (int)live;
+        int last_move_no = (live_ply + 1) / 2;
+        BeginScissorMode(UI_RAIL_X, (int)BODY_TOP, UI_RAIL_W, (int)(PANEL_BOTTOM - BODY_TOP));
+        for (int move_no = layout.start_no; move_no <= last_move_no; ++move_no) {
+            int row = move_no - layout.start_no;
+            if (row >= layout.rows) break;
+            float row_y = layout.top + (float)row * 26.0f;
+            char num[16];
+            (void)snprintf(num, sizeof(num), "%d.", move_no);
+            draw_text_right(assets->mono_regular, num, PANEL_X + 8.0f + 28.0f - 5.0f, row_y + 13.0f, 11.0f, pal->muted);
+
+            for (int half = 0; half < 2; ++half) {
+                int ply = move_no * 2 - 1 + half;
+                if (ply > live_ply) continue;
+                char san[PROTOCOL_SAN_MAX];
+                if (!app_table_san_for_ply(app, (size_t)ply, san, sizeof(san))) continue;
+                float x = PANEL_X + 8.0f + 28.0f + (float)half * 134.0f;
+                Rectangle cell = {x, row_y + 1.0f, 134.0f, 24.0f};
+                bool current = app->view_ply == ply;
+                if (current) {
+                    round_rect(cell.x, cell.y, cell.width, cell.height, 3.0f, pal->move_current);
+                } else if (point_in(mouse.x, mouse.y, cell)) {
+                    round_rect(cell.x, cell.y, cell.width, cell.height, 3.0f, pal->hover);
+                }
+                Color text = (ply > app->view_ply) ? color_alpha(pal->muted, 0.75f) : pal->text;
+                draw_text_vcenter(assets->mono_medium, san, cell.x + 9.0f, cell.y + cell.height * 0.5f, 12.5f, text);
+            }
+        }
+        EndScissorMode();
+    }
+
+    /* Footer */
+    float cy_pending = PANEL_BOTTOM - 8.0f - 12.0f;
+    if (footer.kind == FOOTER_CLAIM) {
+        bool hover = point_in(mouse.x, mouse.y, footer.claim);
+        draw_button_box(assets, pal, footer.claim, "Claim draw", 0, false, hover, false);
+    } else if (footer.kind == FOOTER_PENDING) {
+        const char *label = "Waiting for opponent\xE2\x80\xA6";
+        float tw = text_width(assets->sans_regular, label, 12.0f);
+        float cx = PANEL_X + PANEL_W * 0.5f;
+        draw_spinner(cx - tw * 0.5f - 12.0f, cy_pending, 6.0f, pal->muted);
+        draw_text_vcenter(assets->sans_regular, label, cx - tw * 0.5f + 4.0f, cy_pending, 12.0f, pal->muted);
+    } else if (footer.kind == FOOTER_DRAW_SENT) {
+        const char *label = "Draw offered\xE2\x80\xA6";
+        float tw = text_width(assets->sans_regular, label, 12.0f);
+        float cx = PANEL_X + PANEL_W * 0.5f;
+        draw_spinner(cx - tw * 0.5f - 12.0f, cy_pending - 2.0f, 6.0f, pal->muted);
+        draw_text_vcenter(assets->sans_regular, label, cx - tw * 0.5f + 4.0f, cy_pending - 2.0f, 12.0f, pal->muted);
+    } else if (footer.kind == FOOTER_DRAW_OFFERED) {
+        draw_text_vcenter(assets->sans_medium, "Draw offered", PANEL_X + 12.0f, footer.decline.y + 15.0f, 12.5f,
+                          pal->text);
+        bool dh = point_in(mouse.x, mouse.y, footer.decline);
+        bool ah = point_in(mouse.x, mouse.y, footer.accept);
+        draw_button_box(assets, pal, footer.decline, "Decline", 0, false, dh, false);
+        draw_button_box(assets, pal, footer.accept, "Accept", 1, false, ah, false);
+    }
+}
+
+static void draw_table(const UiAssets *assets, const App *app, const UiPalette *pal, Vector2 mouse)
+{
+    draw_board(assets, app, pal, mouse);
+
+    /* Player blocks */
+    ChessColor bottom = app_board_bottom_color(app);
+    ChessColor top = (ChessColor)(bottom ^ 1u);
+    const char *top_name;
+    const char *bottom_name;
+    if (app_table_is_online(app)) {
+        ChessColor local = app_table_local_color(app);
+        top_name = (top == local) ? "You" : "Opponent";
+        bottom_name = (bottom == local) ? "You" : "Opponent";
+    } else {
+        top_name = (top == CHESS_WHITE) ? "White" : "Black";
+        bottom_name = (bottom == CHESS_WHITE) ? "White" : "Black";
+    }
+    draw_clock_block(assets, app, pal, (float)UI_RAIL_Y, top, top_name);
+    draw_clock_block(assets, app, pal, (float)(UI_RAIL_Y + 478), bottom, bottom_name);
+
+    /* Move panel */
+    panel_box(PANEL_X, PANEL_Y, PANEL_W, PANEL_H, 6.0f, pal->panel, pal->border);
+
+    UiControl controls[8];
+    int control_count = table_controls(app, controls);
+    for (int i = 0; i < control_count; ++i) {
+        UiControl *c = &controls[i];
+        bool hover = point_in(mouse.x, mouse.y, c->rect);
+        if (hover && c->enabled) {
+            round_rect(c->rect.x, c->rect.y, c->rect.width, c->rect.height, 4.0f, pal->hover);
+        }
+        Color color = c->enabled ? pal->muted : color_alpha(pal->muted, 0.32f);
+        if (hover && c->enabled) color = pal->text;
+        float cx = c->rect.x + c->rect.width * 0.5f;
+        float cy = c->rect.y + c->rect.height * 0.5f;
+        if (c->half) {
+            draw_text_centered(assets->mono_medium, "\xC2\xBD", cx, cy, 15.0f, color);
+        } else {
+            ui_icon_draw(c->icon, cx, cy, 18.0f, color);
+        }
+    }
+
+    if (app_table_result(app) != GAME_RESULT_NONE) {
+        draw_result_block(assets, app, pal, mouse);
+    } else {
+        draw_active_panel(assets, app, pal, mouse);
+    }
+}
+
+/* ---------- drawing: overlays ---------- */
+
+static void draw_settings(const UiAssets *assets, const App *app, const UiPalette *pal, Vector2 mouse)
+{
+    /* Panel (a soft two-step shadow to the left, kept subtle in both themes) */
+    DrawRectangle(UI_SETTINGS_X - 6, UI_SETTINGS_Y, 6, UI_SETTINGS_H, color_alpha(pal->shadow, 0.18f));
+    DrawRectangle(UI_SETTINGS_X - 2, UI_SETTINGS_Y, 2, UI_SETTINGS_H, color_alpha(pal->shadow, 0.30f));
+    DrawRectangle(UI_SETTINGS_X, UI_SETTINGS_Y, UI_SETTINGS_W, UI_SETTINGS_H, pal->panel);
+    DrawRectangle(UI_SETTINGS_X, UI_SETTINGS_Y, 1, UI_SETTINGS_H, pal->border_strong);
+
+    Rectangle back = settings_header_back_rect();
+    if (point_in(mouse.x, mouse.y, back)) round_rect(back.x, back.y, back.width, back.height, 4.0f, pal->hover);
+    ui_icon_draw(UI_ICON_CHEVRON_LEFT, back.x + 16.0f, back.y + 16.0f, 16.0f, pal->muted);
+    draw_text_vcenter(assets->sans_semibold, "Settings", (float)UI_SETTINGS_X + 48.0f, (float)UI_SETTINGS_Y + 24.0f,
+                      15.0f, pal->text);
+    Rectangle close = settings_header_close_rect();
+    if (point_in(mouse.x, mouse.y, close)) round_rect(close.x, close.y, close.width, close.height, 4.0f, pal->hover);
+    ui_icon_draw(UI_ICON_CLOSE, close.x + 16.0f, close.y + 16.0f, 14.0f, pal->muted);
+
+    /* Theme */
+    draw_text_vcenter(assets->sans_medium, "Theme", 978.0f, 108.0f, 12.5f, pal->muted);
+    Rectangle seg = settings_theme_seg_rect();
+    panel_box(seg.x, seg.y, seg.width, seg.height, 4.0f, pal->bg, pal->border);
+    static const char *const theme_labels[2] = { "Dark", "Light" };
+    for (int i = 0; i < 2; ++i) {
+        Rectangle r = settings_theme_btn_rect(i);
+        bool active = app->theme == i;
+        bool hover = point_in(mouse.x, mouse.y, r);
+        if (active) panel_box(r.x, r.y, r.width, r.height, 3.0f, pal->raised, pal->selection);
+        else if (hover) round_rect(r.x, r.y, r.width, r.height, 3.0f, pal->hover);
+        draw_text_centered(assets->sans_medium, theme_labels[i], r.x + r.width * 0.5f, r.y + r.height * 0.5f, 12.5f,
+                           active ? pal->text : pal->muted);
+    }
+
+    /* Board swatches */
+    draw_text_vcenter(assets->sans_medium, "Board", 978.0f, 184.0f, 12.5f, pal->muted);
+    for (int i = 0; i < board_theme_count(); ++i) {
+        const BoardTheme *t = board_theme_at(i);
+        Rectangle r = settings_swatch_rect(i);
+        bool selected = app->board_theme == i;
+        bool hover = point_in(mouse.x, mouse.y, r);
+        DrawRectangle((int)r.x, (int)r.y, 33, 22, t->light);
+        DrawRectangle((int)r.x + 33, (int)r.y, 32, 22, t->dark);
+        DrawRectangle((int)r.x, (int)r.y + 22, 33, 22, t->dark);
+        DrawRectangle((int)r.x + 33, (int)r.y + 22, 32, 22, t->light);
+        round_rect(r.x, r.y, r.width, r.height, 4.0f, (Color){0, 0, 0, 0});
+        if (selected) {
+            DrawRectangleRoundedLinesEx(r, 2.0f * 4.0f / 45.0f, 8, 2.0f, pal->selection);
+            Vector2 cc = {r.x + r.width - 11.0f, r.y + 11.0f};
+            DrawCircleV(cc, 8.0f, pal->selection);
+            ui_icon_draw(UI_ICON_CHECK, cc.x, cc.y, 11.0f, pal->panel);
+        } else if (hover) {
+            DrawRectangleRoundedLinesEx(r, 2.0f * 4.0f / 45.0f, 8, 1.0f, pal->border_strong);
+        }
+    }
+
+    /* Pieces */
+    draw_text_vcenter(assets->sans_medium, "Pieces", 978.0f, 479.0f, 12.5f, pal->muted);
+    static const char *const piece_labels[2] = { "Papercut", "Classic" };
+    for (int i = 0; i < 2; ++i) {
+        Rectangle r = settings_piece_rect(i);
+        bool active = app->piece_set == i;
+        bool hover = point_in(mouse.x, mouse.y, r);
+        if (active) panel_box(r.x, r.y, r.width, r.height, 4.0f, pal->raised, pal->selection);
+        else panel_box(r.x, r.y, r.width, r.height, 4.0f, hover ? pal->hover : pal->bg, pal->border);
+        float px = r.x + 8.0f;
+        float py = r.y + 11.0f;
+        draw_piece_texture(assets, i, PIECE_MAKE(CHESS_WHITE, PIECE_KING), px, py, 20.0f, 1.0f, WHITE);
+        draw_piece_texture(assets, i, PIECE_MAKE(CHESS_WHITE, PIECE_QUEEN), px + 16.0f, py, 20.0f, 1.0f, WHITE);
+        draw_piece_texture(assets, i, PIECE_MAKE(CHESS_WHITE, PIECE_KNIGHT), px + 32.0f, py, 20.0f, 1.0f, WHITE);
+        draw_text_vcenter(assets->sans_medium, piece_labels[i], px + 58.0f, r.y + r.height * 0.5f, 12.5f,
+                          active ? pal->text : pal->muted);
+    }
+
+    /* Toggles */
+    static const char *const toggle_labels[2] = { "Sound", "Coordinates" };
+    Rectangle rows[2] = { settings_sound_row_rect(), settings_coords_row_rect() };
+    bool values[2] = { app->sound_on, app->coordinates };
+    for (int i = 0; i < 2; ++i) {
+        Rectangle row = rows[i];
+        if (point_in(mouse.x, mouse.y, row)) round_rect(row.x, row.y, row.width, row.height, 5.0f, pal->hover);
+        draw_text_vcenter(assets->sans_regular, toggle_labels[i], row.x + 2.0f, row.y + row.height * 0.5f, 13.0f,
+                          pal->text);
+        Rectangle sw = settings_switch_rect(row.y);
+        round_rect(sw.x, sw.y, sw.width, sw.height, 10.0f, values[i] ? pal->text : pal->raised);
+        float knob_x = values[i] ? (sw.x + sw.width - 2.0f - 16.0f) : (sw.x + 2.0f);
+        DrawCircleV((Vector2){knob_x + 8.0f, sw.y + 10.0f}, 8.0f, values[i] ? pal->panel : pal->muted);
+    }
+}
+
+static int wrap_text(Font font, const char *text, float size, float max_w,
+                     char lines[16][PROTOCOL_CHAT_TEXT_MAX + 1], int max_lines)
+{
+    int count = 0;
+    const char *p = text;
+    while (*p && count < max_lines) {
+        while (*p == ' ') ++p;
+        if (!*p) break;
+
+        const char *line_start = p;
+        const char *line_end = p;
+        while (*p) {
+            const char *word_start = p;
+            while (*p && *p != ' ') ++p;
+            const char *word_end = p;
+            if (word_end == word_start) break;
+
+            char candidate[PROTOCOL_CHAT_TEXT_MAX + 1];
+            size_t len = (size_t)(word_end - line_start);
+            if (len > PROTOCOL_CHAT_TEXT_MAX) len = PROTOCOL_CHAT_TEXT_MAX;
+            memcpy(candidate, line_start, len);
+            candidate[len] = '\0';
+            if (line_end != line_start && text_width(font, candidate, size) > max_w) {
+                p = word_start;
+                break;
+            }
+            line_end = word_end;
+            while (*p == ' ') ++p;
+        }
+
+        if (line_end == line_start) {
+            /* Single word wider than the popover: hard-break at characters. */
+            size_t n = 1;
+            while (line_start[n] != '\0' && n < PROTOCOL_CHAT_TEXT_MAX) {
+                char probe[PROTOCOL_CHAT_TEXT_MAX + 1];
+                memcpy(probe, line_start, n + 1);
+                probe[n + 1] = '\0';
+                if (text_width(font, probe, size) > max_w) break;
+                ++n;
+            }
+            memcpy(lines[count], line_start, n);
+            lines[count][n] = '\0';
+            ++count;
+            p = line_start + n;
+            while (*p == ' ') ++p;
+            continue;
+        }
+
+        size_t len = (size_t)(line_end - line_start);
+        if (len > PROTOCOL_CHAT_TEXT_MAX) len = PROTOCOL_CHAT_TEXT_MAX;
+        memcpy(lines[count], line_start, len);
+        lines[count][len] = '\0';
+        ++count;
+    }
+    return count;
+}
+
+static void draw_chat(const UiAssets *assets, const App *app, const UiPalette *pal, Vector2 mouse)
+{
+    /* popover shadow */
+    round_rect((float)UI_CHAT_X - 4.0f, (float)UI_CHAT_Y + 8.0f, (float)UI_CHAT_W + 8.0f,
+               (float)UI_CHAT_H + 4.0f, 10.0f, color_alpha(pal->shadow, 0.35f));
+    panel_box((float)UI_CHAT_X, (float)UI_CHAT_Y, (float)UI_CHAT_W, (float)UI_CHAT_H, 6.0f,
+              pal->panel, pal->border_strong);
+    draw_text_vcenter(assets->sans_semibold, "Chat", (float)UI_CHAT_X + 12.0f, (float)UI_CHAT_Y + 19.0f, 13.0f,
+                      pal->text);
+    Rectangle close = chat_close_rect();
+    if (point_in(mouse.x, mouse.y, close)) round_rect(close.x, close.y, close.width, close.height, 4.0f, pal->hover);
+    ui_icon_draw(UI_ICON_CLOSE, close.x + 14.0f, close.y + 14.0f, 13.0f, pal->muted);
+
+    float area_top = (float)UI_CHAT_Y + 38.0f;
+    float area_bottom = (float)UI_CHAT_Y + 286.0f - 6.0f;
+    float area_left = (float)UI_CHAT_X + 12.0f;
+    float area_w = (float)UI_CHAT_W - 24.0f;
+
+    size_t count = app->play_mode == APP_PLAY_ONLINE ? online_chat_count(app->online) : 0;
+    size_t first = count;
+    float total_h = 0.0f;
+    char lines[16][PROTOCOL_CHAT_TEXT_MAX + 1];
+    for (size_t idx = count; idx > 0; --idx) {
+        bool local = false;
+        char text[PROTOCOL_CHAT_TEXT_MAX + 1];
+        if (!online_chat_at(app->online, idx - 1, &local, text, sizeof(text))) break;
+        int line_count = wrap_text(assets->sans_regular, text, 12.5f, area_w, lines, 16);
+        if (line_count < 1) line_count = 1;
+        float h = 14.0f + (float)line_count * 17.0f + 7.0f;
+        if (first != count && total_h + h > (area_bottom - area_top)) break;
+        total_h += h;
+        first = idx - 1;
+    }
+
+    float y = area_bottom - total_h;
+    BeginScissorMode(UI_CHAT_X + 4, (int)area_top, UI_CHAT_W - 8, (int)(area_bottom - area_top));
+    for (size_t idx = first; idx < count; ++idx) {
+        bool local = false;
+        char text[PROTOCOL_CHAT_TEXT_MAX + 1];
+        if (!online_chat_at(app->online, idx, &local, text, sizeof(text))) continue;
+        draw_text(assets->sans_medium, local ? "You" : "Opponent", area_left, y, 10.5f, pal->muted);
+        y += 14.0f;
+        int line_count = wrap_text(assets->sans_regular, text, 12.5f, area_w, lines, 16);
+        for (int l = 0; l < line_count; ++l) {
+            draw_text(assets->sans_regular, lines[l], area_left, y, 12.5f, pal->text);
+            y += 17.0f;
+        }
+        y += 7.0f;
+    }
+    EndScissorMode();
+
+    static const char *const quick_labels[5] = { "GG", "WP", "TY", "GTG", "BYE" };
+    for (int i = 0; i < 5; ++i) {
+        Rectangle r = chat_quick_rect(i);
+        bool hover = point_in(mouse.x, mouse.y, r);
+        panel_box(r.x, r.y, r.width, r.height, 4.0f, hover ? pal->hover : pal->raised, pal->border);
+        draw_text_centered(assets->sans_semibold, quick_labels[i], r.x + r.width * 0.5f, r.y + r.height * 0.5f, 10.5f,
+                           pal->text);
+    }
+
+    Rectangle input = chat_input_rect();
+    panel_box(input.x, input.y, input.width, input.height, 4.0f, pal->bg, pal->selection);
+    if (app->chat_draft_len == 0) {
+        draw_text_vcenter(assets->sans_regular, "Message", input.x + 9.0f, input.y + input.height * 0.5f, 12.5f,
+                          pal->muted);
+    } else {
+        draw_text_vcenter(assets->sans_regular, app->chat_draft, input.x + 9.0f, input.y + input.height * 0.5f, 12.5f,
+                          pal->text);
+    }
+    Rectangle send = chat_send_rect();
+    bool shover = point_in(mouse.x, mouse.y, send);
+    panel_box(send.x, send.y, send.width, send.height, 4.0f, shover ? pal->hover : pal->raised, pal->border);
+    ui_icon_draw(UI_ICON_SEND, send.x + 16.0f, send.y + 16.0f, 16.0f, pal->text);
+}
+
+static void draw_modal(const UiAssets *assets, const App *app, const UiPalette *pal, Vector2 mouse)
+{
+    DrawRectangle(0, 0, UI_WIN_W, UI_WIN_H, pal->scrim);
+    ModalLayout ml;
+    modal_layout(app, &ml);
+    Rectangle card = ml.card;
+    round_rect(card.x - 6.0f, card.y + 10.0f, card.width + 12.0f, card.height + 8.0f, 10.0f,
+               color_alpha(pal->shadow, 0.5f));
+    panel_box(card.x, card.y, card.width, card.height, 7.0f, pal->panel, pal->border_strong);
+
+    float content_x = card.x + 18.0f;
+    float title_x = content_x;
+
+    switch (app->modal) {
+    case APP_MODAL_HOST:
+        if (app->host_stage == APP_HOST_ERROR) {
+            draw_text(assets->sans_semibold, "Relay error", title_x, ml.title_y, 16.0f, pal->text);
+            draw_text_vcenter(assets->sans_regular, "Couldn't open the room.", title_x, ml.line_y + 8.0f, 13.0f,
+                              pal->muted);
+            bool hover = point_in(mouse.x, mouse.y, ml.secondary);
+            draw_button_box(assets, pal, ml.secondary, "Cancel", 0, false, hover, false);
+            hover = point_in(mouse.x, mouse.y, ml.primary);
+            draw_button_box(assets, pal, ml.primary, "Try again", 1, false, hover, false);
+        } else {
+            draw_text(assets->sans_semibold, "Host a game", title_x, ml.title_y, 16.0f, pal->text);
+            bool busy = app->host_stage == APP_HOST_CREATING;
+            static const char *const side_labels[2] = { "White", "Black" };
+            for (int i = 0; i < 2; ++i) {
+                Rectangle r = ml.side[i];
+                bool selected = (app->host_choice == (ChessColor)i);
+                bool hover = point_in(mouse.x, mouse.y, r) && !busy;
+                if (selected) panel_box(r.x, r.y, r.width, r.height, 5.0f, pal->raised, pal->selection);
+                else panel_box(r.x, r.y, r.width, r.height, 5.0f, hover ? pal->hover : pal->bg, pal->border);
+                Piece king = PIECE_MAKE((ChessColor)i, PIECE_KING);
+                draw_piece_texture(assets, app->piece_set, king, r.x + r.width * 0.5f - 20.0f, r.y + 14.0f, 40.0f,
+                                   busy ? 0.5f : 1.0f, WHITE);
+                draw_text_centered(assets->sans_medium, side_labels[i], r.x + r.width * 0.5f, r.y + 72.0f, 13.5f,
+                                   busy ? color_alpha(pal->text, 0.5f) : pal->text);
+            }
+            bool hover = point_in(mouse.x, mouse.y, ml.secondary) && !busy;
+            draw_button_box(assets, pal, ml.secondary, "Cancel", 0, busy, hover, false);
+            hover = point_in(mouse.x, mouse.y, ml.primary) && !busy;
+            draw_button_box(assets, pal, ml.primary, busy ? "Opening\xE2\x80\xA6" : "Open room", 1, busy, hover, busy);
+        }
+        break;
+
+    case APP_MODAL_ROOM: {
+        draw_text(assets->sans_semibold, "Room", title_x, ml.title_y, 16.0f, pal->text);
+        const char *code = online_room_code(app->online);
+        draw_text_spacing(assets->mono_semibold, code, card.x + card.width * 0.5f -
+                          text_width(assets->mono_semibold, code, 40.0f) * 0.5f - 3.0f, ml.code_y, 40.0f, 6.4f,
+                          pal->text);
+        const char *waiting = "Waiting for opponent\xE2\x80\xA6";
+        float tw = text_width(assets->sans_regular, waiting, 13.0f);
+        draw_spinner(card.x + card.width * 0.5f - tw * 0.5f - 12.0f, ml.prompt_y, 6.0f, pal->muted);
+        draw_text_vcenter(assets->sans_regular, waiting, card.x + card.width * 0.5f - tw * 0.5f + 4.0f, ml.prompt_y,
+                          13.0f, pal->muted);
+        bool hover = point_in(mouse.x, mouse.y, ml.secondary);
+        draw_button_box(assets, pal, ml.secondary, "Cancel", 0, false, hover, false);
+        hover = point_in(mouse.x, mouse.y, ml.primary);
+        bool copied = app->copy_feedback > 0.0f;
+        if (copied) draw_button_box(assets, pal, ml.primary, "Copied", 1, false, hover, false);
+        else draw_button_box(assets, pal, ml.primary, "Copy", 1, false, hover, false);
+        float icon_x = ml.primary.x + ml.primary.width * 0.5f - 30.0f;
+        float cy = ml.primary.y + ml.primary.height * 0.5f;
+        if (copied) ui_icon_draw(UI_ICON_CHECK, icon_x, cy, 15.0f, pal->white);
+        else ui_icon_draw(UI_ICON_COPY, icon_x, cy, 15.0f, pal->white);
+        break;
+    }
+
+    case APP_MODAL_JOIN:
+        draw_text(assets->sans_semibold, "Join a game", title_x, ml.title_y, 16.0f, pal->text);
+        if (app->join_stage == APP_JOIN_ENTRY) {
+            draw_text_vcenter(assets->sans_medium, "Room code", content_x, ml.prompt_y + 8.0f, 12.5f, pal->muted);
+            for (int i = 0; i < 6; ++i) {
+                Rectangle b = ml.boxes[i];
+                bool focused = (i == app->join_len) || (app->join_len == 6 && i == 5);
+                panel_box(b.x, b.y, b.width, b.height, 5.0f, pal->bg,
+                          focused ? pal->selection : pal->border_strong);
+                if (i < app->join_len) {
+                    char c[2] = { app->join_code[i], '\0' };
+                    draw_text_centered(assets->mono_semibold, c, b.x + b.width * 0.5f, b.y + b.height * 0.5f, 22.0f,
+                                       pal->text);
+                }
+            }
+            if (app->join_error[0] != '\0') {
+                draw_text(assets->sans_regular, app->join_error, content_x, ml.error_y, 12.5f, pal->danger_text);
+            }
+            bool hover = point_in(mouse.x, mouse.y, ml.secondary);
+            draw_button_box(assets, pal, ml.secondary, "Cancel", 0, false, hover, false);
+            hover = point_in(mouse.x, mouse.y, ml.primary);
+            draw_button_box(assets, pal, ml.primary, "Join", 1, false, hover, false);
+        } else if (app->join_stage == APP_JOIN_CONNECTING) {
+            const char *label = "Connecting\xE2\x80\xA6";
+            float tw = text_width(assets->sans_regular, label, 13.0f);
+            float cx = card.x + card.width * 0.5f;
+            draw_spinner(cx - tw * 0.5f - 12.0f, ml.prompt_y + 4.0f, 7.0f, pal->muted);
+            draw_text_vcenter(assets->sans_regular, label, cx - tw * 0.5f + 4.0f, ml.prompt_y + 4.0f, 13.0f,
+                              pal->muted);
+            bool hover = point_in(mouse.x, mouse.y, ml.primary);
+            draw_button_box(assets, pal, ml.primary, "Cancel", 0, false, hover, false);
+        } else {
+            draw_text_centered(assets->sans_regular, app->join_error, card.x + card.width * 0.5f, ml.line_y + 8.0f,
+                               13.0f, pal->danger_text);
+            bool hover = point_in(mouse.x, mouse.y, ml.secondary);
+            draw_button_box(assets, pal, ml.secondary, "Cancel", 0, false, hover, false);
+            hover = point_in(mouse.x, mouse.y, ml.primary);
+            draw_button_box(assets, pal, ml.primary, "Try again", 1, false, hover, false);
+        }
+        break;
+
+    case APP_MODAL_RESIGN:
+        draw_text(assets->sans_semibold, "Resign?", title_x, ml.title_y, 16.0f, pal->text);
+        {
+            bool hover = point_in(mouse.x, mouse.y, ml.secondary);
+            draw_button_box(assets, pal, ml.secondary, "Cancel", 0, false, hover, false);
+            hover = point_in(mouse.x, mouse.y, ml.primary);
+            draw_button_box(assets, pal, ml.primary, "Resign", 2, false, hover, false);
+        }
+        break;
+
+    case APP_MODAL_LEAVE:
+        draw_text(assets->sans_semibold, "Leave table?", title_x, ml.title_y, 16.0f, pal->text);
+        {
+            bool hover = point_in(mouse.x, mouse.y, ml.secondary);
+            draw_button_box(assets, pal, ml.secondary, "Cancel", 0, false, hover, false);
+            hover = point_in(mouse.x, mouse.y, ml.primary);
+            draw_button_box(assets, pal, ml.primary, "Leave", 2, false, hover, false);
+        }
+        break;
+
+    case APP_MODAL_SYS: {
+        const char *title = "Connection lost";
+        if (app->system_kind == APP_SYS_OPPONENT_LEFT) title = "Opponent left";
+        else if (app->system_kind == APP_SYS_RELAY_ERROR) title = "Relay unreachable";
+        const char *line = app->system_line[0] ? app->system_line : "Can't reach the relay.";
+        draw_text(assets->sans_semibold, title, content_x, ml.title_y, 17.0f, pal->text);
+        draw_text_vcenter(assets->sans_regular, line, content_x, ml.line_y + 8.0f, 13.0f, pal->muted);
+        bool hover = point_in(mouse.x, mouse.y, ml.primary);
+        draw_button_box(assets, pal, ml.primary, "Leave", 1, false, hover, false);
+        break;
+    }
+
+    case APP_MODAL_NONE:
+    default:
+        break;
+    }
+}
+
+static void draw_toast(const UiAssets *assets, const App *app, const UiPalette *pal)
+{
+    if (app->notice[0] == '\0' || app->notice_remaining <= 0.0f) return;
+    float alpha = 1.0f;
+    if (app->notice_remaining < 0.2f) alpha = app->notice_remaining / 0.2f;
+    float w = text_width(assets->sans_medium, app->notice, 12.5f) + 28.0f;
+    float h = 31.0f;
+    float x = ((float)UI_WIN_W - w) * 0.5f;
+    float y = (float)UI_WIN_H - 22.0f - h;
+    round_rect(x, y, w, h, 4.0f, color_alpha(pal->toast_bg, alpha));
+    draw_text_centered(assets->sans_medium, app->notice, x + w * 0.5f, y + h * 0.5f, 12.5f,
+                       color_alpha(pal->toast_fg, alpha));
+}
+
+/* ---------- lifecycle / draw entry ---------- */
 
 Ui *ui_create(void)
 {
@@ -1107,51 +1881,45 @@ void ui_destroy(Ui *ui)
     free(ui);
 }
 
-UiInput ui_poll_input(void)
+void ui_clipboard_set(const char *text)
 {
-    Vector2 mouse = GetMousePosition();
-    UiInput input = {0};
-    input.mouse_x = mouse.x;
-    input.mouse_y = mouse.y;
-    input.mouse_clicked = IsMouseButtonPressed(MOUSE_BUTTON_LEFT);
-    input.key_up = IsKeyPressed(KEY_UP) || IsKeyPressed(KEY_W);
-    input.key_down = IsKeyPressed(KEY_DOWN) || IsKeyPressed(KEY_S);
-    input.key_confirm = IsKeyPressed(KEY_ENTER) || IsKeyPressed(KEY_KP_ENTER);
-    input.key_back = IsKeyPressed(KEY_ESCAPE);
-    input.key_backspace = IsKeyPressed(KEY_BACKSPACE);
-
-    int codepoint = 0;
-    while ((codepoint = GetCharPressed()) > 0 && input.typed_count < (int)sizeof(input.typed)) {
-        if (codepoint >= 32 && codepoint <= 126) {
-            input.typed[input.typed_count++] = (char)codepoint;
-        }
-    }
-    return input;
+    ui_clipboard_set_impl(text);
 }
 
-void ui_draw(Ui *ui, const App *app)
+const char *ui_clipboard_get(void)
 {
-    const UiAssets *assets = &ui->assets;
-    uint32_t seed = 0xC0FFEEu;
+    return ui_clipboard_get_impl();
+}
+
+void ui_draw(Ui *ui, App *app)
+{
+    UiPalette pal = ui_palette(app->theme == 1 ? UI_THEME_LIGHT : UI_THEME_DARK);
     Vector2 mouse = GetMousePosition();
 
-    UiAction hover = ui_hit_test(mouse.x, mouse.y, app);
-    SetMouseCursor(hover.type != UI_ACTION_NONE ? MOUSE_CURSOR_POINTING_HAND : MOUSE_CURSOR_DEFAULT);
-
-    draw_paper(&seed);
-
-    switch (app->screen) {
-    case APP_SCREEN_MENU:
-        draw_menu_screen(assets, app);
-        break;
-    case APP_SCREEN_HOST_LOBBY:
-        draw_host_lobby(assets, app, mouse);
-        break;
-    case APP_SCREEN_JOIN_LOBBY:
-        draw_join_lobby(assets, app, mouse);
-        break;
-    case APP_SCREEN_TABLE:
-        draw_table_screen(assets, app, mouse);
-        break;
+    if (app->sound_request >= 0) {
+        if (app->sound_request < (int)UI_SOUND_COUNT) {
+            ui_sound_play(&ui->assets, (UiSoundId)app->sound_request, app->sound_on);
+        }
+        app->sound_request = -1;
     }
+
+    ClearBackground(pal.bg);
+    draw_top_bar(&ui->assets, app, &pal, mouse);
+
+    if (app->screen == APP_SCREEN_HOME) {
+        draw_home(&ui->assets, app, &pal, mouse);
+    } else {
+        draw_table(&ui->assets, app, &pal, mouse);
+    }
+
+    if (app->chat_open && app->screen == APP_SCREEN_TABLE && app_table_is_online(app)) {
+        draw_chat(&ui->assets, app, &pal, mouse);
+    }
+    if (app->settings_open) {
+        draw_settings(&ui->assets, app, &pal, mouse);
+    }
+    if (app->modal != APP_MODAL_NONE) {
+        draw_modal(&ui->assets, app, &pal, mouse);
+    }
+    draw_toast(&ui->assets, app, &pal);
 }

@@ -44,7 +44,8 @@ typedef enum {
     MSG_REMATCH_REQUEST = 0x28,
     MSG_REMATCH_RESPONSE = 0x29,
     MSG_CLOCK_UPDATE = 0x2A,
-    MSG_CHAT = 0x2B
+    MSG_CHAT = 0x2B,
+    MSG_MOVE_HINT = 0x2C
 } MessageKind;
 
 /*
@@ -169,6 +170,8 @@ bool protocol_encode_clock_update(const ClockMsg *msg, uint8_t *out, size_t cap,
 bool protocol_decode_clock_update(const uint8_t *payload, size_t len, ClockMsg *out);
 bool protocol_encode_chat(const ChatMsg *msg, uint8_t *out, size_t cap, size_t *out_len);
 bool protocol_decode_chat(const uint8_t *payload, size_t len, ChatMsg *out);
+bool protocol_encode_move_hint(uint8_t from, uint8_t to, uint8_t *out, size_t cap, size_t *out_len);
+bool protocol_decode_move_hint(const uint8_t *payload, size_t len, uint8_t *from_out, uint8_t *to_out);
 const char *protocol_chat_quick_text(uint8_t quick_id);
 
 const char *protocol_error_text(uint8_t error);

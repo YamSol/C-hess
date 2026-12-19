@@ -23,8 +23,9 @@ void net_shutdown(void);
 /* Last native socket error (WSAGetLastError / errno), for logging only. */
 int net_last_error(void);
 
-/* Server side: non-blocking listener on all interfaces (IPv4). */
+/* Server side: non-blocking listener on all interfaces (host NULL) or a specific IPv4 address. */
 NetResult net_tcp_listen(const char *port, int backlog, NetSocket *out);
+NetResult net_tcp_listen_at(const char *host, const char *port, int backlog, NetSocket *out);
 NetResult net_tcp_accept(NetSocket listener, NetSocket *out);
 bool net_socket_port(NetSocket sock, uint16_t *port_out);
 

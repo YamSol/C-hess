@@ -87,9 +87,12 @@ struct OnlineSession {
     Game game;
     GuestView view;
 
-    /* Guest per-ply position snapshots for history preview. */
+    /* Guest per-ply position snapshots and last-move hints for history preview. */
     Position history[CHESS_MAX_PLIES + 1];
     uint8_t history_valid[CHESS_MAX_PLIES + 1];
+    uint8_t move_from[CHESS_MAX_PLIES + 1];
+    uint8_t move_to[CHESS_MAX_PLIES + 1];
+    uint8_t move_valid[CHESS_MAX_PLIES + 1];
 };
 
 static void fail_with(OnlineSession *session, const char *format, ...)
@@ -219,6 +222,13 @@ static bool host_broadcast_snapshot(OnlineSession *session, const char *last_san
     bool ok = protocol_encode_snapshot(&msg, wire, sizeof(wire), &wire_len);
     if (!send_wire(session, ok, wire, wire_len)) return false;
     session->message[0] = '\0';
+
+    if (last_san && last_san[0] != '\0' && session->game.count > 0) {
+        Move hint_move = session->game.plies[session->game.count].move;
+        bool hint_ok = protocol_encode_move_hint((uint8_t)hint_move.from, (uint8_t)hint_move.to,
+                                                 wire, sizeof(wire), &wire_len);
+        if (!send_wire(session, hint_ok, wire, wire_len)) return false;
+    }
 
     if (session->clock_active) {
         double now = online_now_seconds();
@@ -417,9 +427,11 @@ static void guest_handle_snapshot(OnlineSession *session, const ProtoFrame *fram
 
     if (msg.ply == 0) {
         (void)memset(session->history_valid, 0, sizeof(session->history_valid));
+        (void)memset(session->move_valid, 0, sizeof(session->move_valid));
     } else if (had_view && msg.ply < old_ply) {
         for (size_t ply = (size_t)msg.ply + 1; ply <= CHESS_MAX_PLIES; ++ply) {
             session->history_valid[ply] = 0;
+            session->move_valid[ply] = 0;
         }
     }
     if (msg.ply <= CHESS_MAX_PLIES) {
@@ -621,6 +633,22 @@ static void handle_chat(OnlineSession *session, const ProtoFrame *frame)
     }
 }
 
+static void guest_handle_move_hint(OnlineSession *session, const ProtoFrame *frame)
+{
+    uint8_t from = 0, to = 0;
+    if (!protocol_decode_move_hint(frame->payload, frame->length, &from, &to)) {
+        fail_with(session, "Host sent a malformed move hint.");
+        return;
+    }
+    if (!session->view.valid) return;
+    uint32_t ply = session->view.ply;
+    if (ply >= 1 && ply <= CHESS_MAX_PLIES) {
+        session->move_from[ply] = from;
+        session->move_to[ply] = to;
+        session->move_valid[ply] = 1;
+    }
+}
+
 static void guest_handle_clock_update(OnlineSession *session, const ProtoFrame *frame)
 {
     ClockMsg msg;
@@ -690,6 +718,7 @@ static void handle_joined(OnlineSession *session, const ProtoFrame *frame)
         session->clock_running_valid = false;
         (void)memset(&session->view, 0, sizeof(session->view));
         (void)memset(session->history_valid, 0, sizeof(session->history_valid));
+        (void)memset(session->move_valid, 0, sizeof(session->move_valid));
     } else {
         fail_with(session, "Relay sent an unexpected room confirmation.");
     }
@@ -850,6 +879,14 @@ static void handle_frame(OnlineSession *session, const ProtoFrame *frame)
             return;
         }
         handle_chat(session, frame);
+        return;
+
+    case MSG_MOVE_HINT:
+        if (!guest) {
+            fail_with(session, "Unexpected move hint.");
+            return;
+        }
+        guest_handle_move_hint(session, frame);
         return;
 
     default:
@@ -1184,12 +1221,41 @@ bool online_san_at(const OnlineSession *session, size_t index, char *out, size_t
 
 bool online_last_move(const OnlineSession *session, Square *from, Square *to)
 {
-    if (!session || session->state != ONLINE_HOST_PLAYING || session->game.count == 0) return false;
-    Move move = session->game.plies[session->game.count].move;
-    if (!SQUARE_IS_VALID(move.from) || !SQUARE_IS_VALID(move.to)) return false;
-    if (from) *from = move.from;
-    if (to) *to = move.to;
-    return true;
+    if (!session) return false;
+    if (session->state == ONLINE_HOST_PLAYING) {
+        if (session->game.count == 0) return false;
+        Move move = session->game.plies[session->game.count].move;
+        if (!SQUARE_IS_VALID(move.from) || !SQUARE_IS_VALID(move.to)) return false;
+        if (from) *from = move.from;
+        if (to) *to = move.to;
+        return true;
+    }
+    if (session->state == ONLINE_GUEST_PLAYING && session->view.valid) {
+        return online_move_at(session, session->view.ply, from, to);
+    }
+    return false;
+}
+
+bool online_move_at(const OnlineSession *session, size_t ply, Square *from, Square *to)
+{
+    if (!session) return false;
+    if (session->state == ONLINE_HOST_PLAYING) {
+        if (ply == 0 || ply > session->game.count) return false;
+        Move move = session->game.plies[ply].move;
+        if (!SQUARE_IS_VALID(move.from) || !SQUARE_IS_VALID(move.to)) return false;
+        if (from) *from = move.from;
+        if (to) *to = move.to;
+        return true;
+    }
+    if (session->state == ONLINE_GUEST_PLAYING && ply >= 1 && ply <= CHESS_MAX_PLIES && session->move_valid[ply]) {
+        Square from_sq = (Square)session->move_from[ply];
+        Square to_sq = (Square)session->move_to[ply];
+        if (!SQUARE_IS_VALID(from_sq) || !SQUARE_IS_VALID(to_sq)) return false;
+        if (from) *from = from_sq;
+        if (to) *to = to_sq;
+        return true;
+    }
+    return false;
 }
 
 bool online_position_at(const OnlineSession *session, size_t ply, Position *out)

@@ -381,7 +381,7 @@ static void expire_rooms(Relay *relay, double now)
     }
 }
 
-Relay *relay_create(uint16_t port, char *err, size_t err_cap)
+static Relay *relay_create_bound(uint16_t port, bool loopback_only, char *err, size_t err_cap)
 {
     if (err && err_cap > 0) err[0] = '\0';
     if (!net_init()) {
@@ -403,7 +403,7 @@ Relay *relay_create(uint16_t port, char *err, size_t err_cap)
 
     char port_text[16];
     (void)snprintf(port_text, sizeof(port_text), "%u", (unsigned)port);
-    if (net_tcp_listen(port_text, RELAY_BACKLOG, &relay->listener) != NET_OK) {
+    if (net_tcp_listen_at(loopback_only ? "127.0.0.1" : NULL, port_text, RELAY_BACKLOG, &relay->listener) != NET_OK) {
         if (err && err_cap > 0) {
             snprintf(err, err_cap, "could not listen on port %u (already in use or unavailable)", (unsigned)port);
         }
@@ -415,6 +415,16 @@ Relay *relay_create(uint16_t port, char *err, size_t err_cap)
         relay->port = port;
     }
     return relay;
+}
+
+Relay *relay_create(uint16_t port, char *err, size_t err_cap)
+{
+    return relay_create_bound(port, false, err, err_cap);
+}
+
+Relay *relay_create_local(uint16_t port, char *err, size_t err_cap)
+{
+    return relay_create_bound(port, true, err, err_cap);
 }
 
 void relay_destroy(Relay *relay)

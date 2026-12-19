@@ -338,6 +338,17 @@ static void test_session_codecs(void)
     TEST_CHECK(protocol_encode_chat(&chat_msg, wire, sizeof(wire), &wire_len));
     memset(chat_msg.text, 'x', sizeof(chat_msg.text));
     TEST_CHECK(!protocol_encode_chat(&chat_msg, wire, sizeof(wire), &wire_len));
+
+    /* Move hints. */
+    TEST_CHECK(protocol_encode_move_hint(4u, 36u, wire, sizeof(wire), &wire_len));
+    TEST_CHECK(parse_encoded(&buffer, wire, wire_len, &frame));
+    TEST_EQ_INT(frame.kind, MSG_MOVE_HINT);
+    uint8_t hint_from = 0, hint_to = 0;
+    TEST_CHECK(protocol_decode_move_hint(frame.payload, frame.length, &hint_from, &hint_to));
+    TEST_EQ_INT(hint_from, 4u);
+    TEST_EQ_INT(hint_to, 36u);
+    TEST_CHECK(!protocol_encode_move_hint(128, 0, wire, sizeof(wire), &wire_len));
+    TEST_CHECK(!protocol_decode_move_hint(frame.payload, 1, &hint_from, &hint_to));
 }
 
 void test_protocol(void)

@@ -158,6 +158,11 @@ void test_relay_loopback(void)
     TEST_CHECK(duplicate == NULL);
     if (duplicate) relay_destroy(duplicate);
 
+    /* Embedded hosts can bind loopback only. */
+    Relay *local_relay = relay_create_local(0, error, sizeof(error));
+    TEST_CHECK(local_relay != NULL && relay_port(local_relay) != 0);
+    if (local_relay) relay_destroy(local_relay);
+
     Conn *host = NULL;
     Conn *guest = NULL;
     Conn *extra = NULL;

@@ -63,6 +63,7 @@ bool online_san_at(const OnlineSession *session, size_t index, char *out, size_t
 
 /* Last accepted move, when known (host only; the guest does not receive squares). */
 bool online_last_move(const OnlineSession *session, Square *from, Square *to);
+bool online_move_at(const OnlineSession *session, size_t ply, Square *from, Square *to);
 
 /* Position at a history ply for preview navigation. Host: any ply in the game;
  * guest: plies received since joining/resync. */

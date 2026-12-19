@@ -510,6 +510,22 @@ bool protocol_decode_chat(const uint8_t *payload, size_t len, ChatMsg *out)
     return true;
 }
 
+bool protocol_encode_move_hint(uint8_t from, uint8_t to, uint8_t *out, size_t cap, size_t *out_len)
+{
+    if (!out || !out_len || from >= 128 || to >= 128) return false;
+    uint8_t payload[2] = { from, to };
+    return protocol_frame_encode(MSG_MOVE_HINT, payload, 2, out, cap, out_len);
+}
+
+bool protocol_decode_move_hint(const uint8_t *payload, size_t len, uint8_t *from_out, uint8_t *to_out)
+{
+    if (!payload || !from_out || !to_out || len != 2) return false;
+    if (payload[0] >= 128 || payload[1] >= 128) return false;
+    *from_out = payload[0];
+    *to_out = payload[1];
+    return true;
+}
+
 const char *protocol_chat_quick_text(uint8_t quick_id)
 {
     switch (quick_id) {
