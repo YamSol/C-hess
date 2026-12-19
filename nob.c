@@ -27,17 +27,43 @@ static const char *client_sources[] = {
     "src/app.c",
     "src/ui/ui.c",
     "src/ui/assets.c",
+    "src/chess/position.c",
+    "src/chess/movegen.c",
+    "src/chess/san.c",
+    "src/chess/game.c",
+    "src/protocol/protocol.c",
+    "src/net/net.c",
+    "src/net/conn.c",
+    "src/online.c",
 };
 
 static const char *client_inputs[] = {
     "src/main.c",
     "src/app.c",
     "src/app.h",
+    "src/online.c",
+    "src/online.h",
     "src/ui/ui.c",
     "src/ui/ui.h",
     "src/ui/assets.c",
     "src/ui/assets.h",
     "src/ui/theme.h",
+    "src/chess/chess.h",
+    "src/chess/types.h",
+    "src/chess/position.h",
+    "src/chess/position.c",
+    "src/chess/movegen.h",
+    "src/chess/movegen.c",
+    "src/chess/san.h",
+    "src/chess/san.c",
+    "src/chess/game.h",
+    "src/chess/game.c",
+    "src/protocol/protocol.h",
+    "src/protocol/protocol.c",
+    "src/net/net.h",
+    "src/net/net.c",
+    "src/net/conn.h",
+    "src/net/conn.c",
 };
 
 static const char *relay_sources[] = {
@@ -190,7 +216,7 @@ static bool build_client(bool release)
 
     if (rebuild_is_needed) {
         BuildProfile profile = release ? PROFILE_RELEASE : PROFILE_DEBUG;
-        if (!compile_sources(output, client_sources, NOB_ARRAY_LEN(client_sources), profile, LINK_RAYLIB)) return false;
+        if (!compile_sources(output, client_sources, NOB_ARRAY_LEN(client_sources), profile, LINK_RAYLIB | LINK_NETWORK)) return false;
     } else {
         nob_log(NOB_INFO, "%s is up-to-date", output);
     }

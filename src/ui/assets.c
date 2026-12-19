@@ -62,6 +62,23 @@ static bool load_font(Font *font, const char *relative, int *codepoints, int cod
     return true;
 }
 
+static bool load_texture(Texture2D *texture, const char *relative)
+{
+    char path[ASSET_PATH_CAP];
+    if (!make_font_path(path, sizeof(path), relative)) return false;
+    if (!FileExists(path)) {
+        TraceLog(LOG_ERROR, "ASSET: missing texture %s", path);
+        return false;
+    }
+    *texture = LoadTexture(path);
+    if (!IsTextureValid(*texture)) {
+        TraceLog(LOG_ERROR, "ASSET: could not load texture %s", path);
+        return false;
+    }
+    SetTextureFilter(*texture, TEXTURE_FILTER_BILINEAR);
+    return true;
+}
+
 bool ui_assets_load(UiAssets *assets)
 {
     memset(assets, 0, sizeof(*assets));
@@ -80,6 +97,19 @@ bool ui_assets_load(UiAssets *assets)
            && load_font(&assets->mono_semibold, "assets/fonts/IBMPlexMono-SemiBold.ttf", codepoints, codepoint_count);
 
     free(codepoints);
+
+    static const char *const piece_files[2][7] = {
+        { NULL, "assets/pieces/wP.png", "assets/pieces/wN.png", "assets/pieces/wB.png",
+          "assets/pieces/wR.png", "assets/pieces/wQ.png", "assets/pieces/wK.png" },
+        { NULL, "assets/pieces/bP.png", "assets/pieces/bN.png", "assets/pieces/bB.png",
+          "assets/pieces/bR.png", "assets/pieces/bQ.png", "assets/pieces/bK.png" },
+    };
+    for (int color = 0; ok && color < 2; ++color) {
+        for (int type = 1; ok && type <= 6; ++type) {
+            ok = load_texture(&assets->pieces[color][type], piece_files[color][type]);
+        }
+    }
+
     if (!ok) ui_assets_unload(assets);
     return ok;
 }
@@ -91,5 +121,10 @@ void ui_assets_unload(UiAssets *assets)
     if (IsFontValid(assets->mono_regular)) UnloadFont(assets->mono_regular);
     if (IsFontValid(assets->mono_medium)) UnloadFont(assets->mono_medium);
     if (IsFontValid(assets->mono_semibold)) UnloadFont(assets->mono_semibold);
+    for (int color = 0; color < 2; ++color) {
+        for (int type = 1; type <= 6; ++type) {
+            if (IsTextureValid(assets->pieces[color][type])) UnloadTexture(assets->pieces[color][type]);
+        }
+    }
     memset(assets, 0, sizeof(*assets));
 }
