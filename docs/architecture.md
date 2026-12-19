@@ -17,29 +17,28 @@ Out of scope for V1: engine/bot, accounts, ratings, matchmaking pool, spectators
 
 ```mermaid
 flowchart LR
-    subgraph Client["C-hess desktop client (C11 + raylib)"]
-        UI["ui/ — draw, layout, assets, input polling"] --> APP["app — screens, selection, promotion, notices"]
+    subgraph Client["C-hess instance (C11 + raylib)"]
+        UI["ui/ — draw, layout, assets, input polling"] --> APP["app — screens, selection, embedded relay lifecycle"]
         APP --> CORE["chess/ — position, movegen, SAN, game"]
         APP --> ONLINE["online — host/guest session"]
+        APP --> RELAY["relay/ — rooms, pairing, opaque forwarding"]
         ONLINE --> CORE
         ONLINE --> CONN["net/conn — framed, non-blocking connection"]
         CONN --> NET["net/ — Winsock2/POSIX TCP"]
         CONN --> PROTO["protocol/ — frames + typed messages"]
     end
 
-    RELAY["chess-relay — rooms, pairing, opaque forwarding"]
-    PEER["Other client"]
+    PEER["Second C-hess instance"]
 
     ONLINE <-->|"framed TCP"| RELAY
     RELAY <-->|"framed TCP"| PEER
 ```
 
-Two executables and one test binary are built:
+One executable and one test binary are built:
 
 | Binary | Sources | Purpose |
 |---|---|---|
-| `build/{debug,release}/chess.exe` | `src/main.c`, `app.c`, `ui/`, `online.c`, `chess/`, `protocol/`, `net/`, raylib | Desktop client: local table, host, guest |
-| `build/relay/chess-relay.exe` | `src/relay/main.c`, `relay.c`, `protocol/`, `net/` | Room-code relay; never parses chess payloads |
+| `build/{debug,release}/chess.exe` | `src/main.c`, `app.c`, `ui/`, `online.c`, `relay/relay.c`, `chess/`, `protocol/`, `net/`, raylib | Desktop client (local table, host, guest) and room relay (embedded when hosting on loopback, or headless via `--relay`) |
 | `build/tests/chess_tests.exe` | `tests/`, `chess/`, `protocol/`, `net/`, `relay/relay.c`, `online.c` (no raylib) | Headless regression suite |
 
 Dependency rules:
@@ -47,7 +46,7 @@ Dependency rules:
 - `src/chess/` includes only `src/chess/` headers and the C standard library.
 - `src/protocol/` has no chess, socket, or UI dependency.
 - `src/net/` is the only place that includes Winsock2/POSIX socket headers.
-- `src/relay/` links `protocol` + `net`; it contains no chess rules.
+- `src/relay/` uses `protocol` + `net`; it contains no chess rules and is compiled into both the client and the test binary.
 - `src/online.c` is UI-independent and is tested without raylib.
 - `src/ui/` is the only layer that includes `raylib.h`.
 - `src/app.c` uses neutral `UiInput`/`UiAction` types from `ui.h`; rendering code never mutates `Game`.
@@ -174,7 +173,7 @@ u8  last_san[last_san_length] not NUL-terminated on the wire
 ### `net.c`
 
 - `net_init` / `net_shutdown`: idempotent Winsock 2.2 startup/cleanup on Windows; no-ops on POSIX. `online` and `relay` call `net_init` before using sockets.
-- `net_tcp_listen(port, backlog, &sock)`: IPv4 listener on all interfaces (`AI_PASSIVE`), `SO_REUSEADDR`, non-blocking. `net_socket_port` queries an ephemeral port.
+- `net_tcp_listen(port, backlog, &sock)`: IPv4 listener on all interfaces (`AI_PASSIVE`), non-blocking. On Windows it sets `SO_EXCLUSIVEADDRUSE` so a second socket cannot bind a port that is already listening; on POSIX it uses `SO_REUSEADDR`. `net_socket_port` queries an ephemeral port.
 - `net_tcp_accept`: non-blocking accept, sets non-blocking mode and `TCP_NODELAY`.
 - `net_tcp_connect_start(host, port)`: synchronous name resolution (`getaddrinfo`), then non-blocking `connect` on the first usable address; returns `NET_SOCKET_INVALID` on resolution/socket failure. `net_connect_poll` uses zero-timeout `select` and `SO_ERROR` to report `NET_OK`, `NET_WOULD_BLOCK`, or `NET_ERROR`.
 - `net_send` / `net_recv`: non-blocking, map would-block and closed conditions into `NetResult`; `net_close` is idempotent.
@@ -197,7 +196,12 @@ Operations:
 
 ## Relay (`src/relay/`)
 
-`src/relay/main.c` is a small CLI: `chess-relay [--port 0-65535]` (default `7777`). It creates a non-blocking IPv4 listener, then loops `relay_poll(relay); relay_sleep_ms(5);` until Ctrl+C/SIGTERM, then closes all sockets. `relay.c` is also compiled into the test binary so the loopback tests can drive an in-process relay on an ephemeral port.
+The relay is compiled into `chess.exe` and can run in two ways:
+
+- **Embedded in a player instance.** When the user clicks **Open room** and the configured relay host is a loopback address (`127.0.0.0/8`, `localhost`, or `::1`), `app.c` probes the address. If nothing accepts connections there, it creates a `Relay` on the configured port and polls it from the client frame loop; if another instance already listens there, it simply connects to it. This lets two or more C-hess instances on one PC play with zero setup.
+- **Relay-only.** `chess.exe --relay [--port 0-65535]` (default `7777`) skips the window, creates a non-blocking IPv4 listener, and loops `relay_poll(relay); relay_sleep_ms(5);` until Ctrl+C/SIGTERM, then closes all sockets.
+
+`relay_host_is_loopback(host)` and `relay_parse_port(text, &port)` (strict `1..65535`) decide whether embedding applies. `relay.c` is also compiled into the test binary so the loopback tests can drive an in-process relay on an ephemeral port.
 
 State and limits:
 
@@ -304,7 +308,7 @@ Internal `ConnectIntent` remembers whether a connecting client is creating a roo
 
 ## Desktop client (`src/app.c`, `src/ui/`)
 
-The raylib client is single-threaded and fixed at **1280×800**. `main.c` initializes the window (resizable flag is not set), creates `Ui`, heap-allocates `App` once with `calloc`, and runs `app_update` / `ui_draw` until `WindowShouldClose` or `app->should_close`.
+The raylib client is single-threaded and fixed at **1280×800**. `main.c` parses the command line (`--relay`, `--port`, `--help`), runs relay-only mode when asked, and otherwise initializes the window (resizable flag is not set), creates `Ui`, heap-allocates `App` once with `calloc`, and runs `app_update` / `ui_draw` until `WindowShouldClose` or `app->should_close`. It calls `net_shutdown()` before exiting.
 
 ### App state
 
@@ -312,17 +316,18 @@ The raylib client is single-threaded and fixed at **1280×800**. `main.c` initia
 
 - `screen ∈ {MENU, HOST_LOBBY, JOIN_LOBBY, TABLE}`, `play_mode ∈ {LOCAL, ONLINE}`;
 - `OnlineSession *online` (always allocated in `app_init`);
+- `Relay *local_relay` (NULL until this instance hosts through a loopback address and no relay is already listening);
 - relay config (`relay_host`, `relay_port`), parsed once at startup from `CHESS_RELAY` (`host:port`) with default `127.0.0.1:7777`;
 - menu selection + per-item mix animation; transient/persistent `notice`;
 - host lobby `host_choice`; join lobby `join_code[7]` + `join_len`;
 - local `Game local_game` (embedded), selection (`has_selection`, `selected`), `board_flipped`, promotion dialog (`active`, `from`, `to`, up to 4 candidate moves), confirmation flags for leave/resign, last mouse position.
 
-`App` is about 340 KB; allocation is documented as heap/static only. `app_shutdown` destroys the `OnlineSession`.
+`App` is about 340 KB; allocation is documented as heap/static only. `app_shutdown` destroys the `OnlineSession` and the embedded relay if one is owned. `app_update` calls `relay_poll(app->local_relay)` every frame when present, before polling the online session.
 
 ### Screens and input flow
 
 - **MENU:** mouse hover/click or Up/W, Down/S, Enter/KP Enter selects `Local table`, `Host a game`, `Join a game`, `Quit`; Esc quits. `Local table` starts a new local `Game`. Host/Join reset the session and open their lobby.
-- **HOST_LOBBY:** `online_poll` runs each frame. `ONLINE_FAILED` → copy message into the lobby notice, reset session, stay in setup. Clicking a color tile (White/Black) when idle sets host color. **Open room** calls `online_host`; while connecting/waiting the room code is shown with **Cancel room**/**Back**. `JOINED` as host transitions to TABLE. Esc behaves like Back.
+- **HOST_LOBBY:** `online_poll` runs each frame. `ONLINE_FAILED` → copy message into the lobby notice, reset session, stay in setup. Clicking a color tile (White/Black) when idle sets host color. **Open room** first runs `ensure_local_relay` (probe the address; if loopback and nothing is listening, `relay_create` on the configured port and keep it polled) and then calls `online_host`; while connecting/waiting the room code is shown with **Cancel room**/**Back**. The embedded relay stays alive until the instance exits so rooms can be recreated without rebinding. `JOINED` as host transitions to TABLE. Esc behaves like Back.
 - **JOIN_LOBBY:** `ONLINE_FAILED` → notice, reset, return to editable state. In `CONNECTING`, editing is disabled except Back. In `IDLE`, typed ASCII letters/digits are uppercased and filtered to the 32-character room alphabet; Backspace deletes; Enter or **Take a seat** (enabled only at 6 chars) calls `online_join`; **Clear** empties; **Back** resets and returns to the menu. `GUEST_PLAYING` transitions to TABLE (the table may briefly show “Waiting for the host…” before the first snapshot).
 - **TABLE:** online mode polls the session (already done in `app_update`).
   - `ONLINE_FAILED` → modal failure overlay; mouse click on **Return to menu**, Enter, or Esc resets to MENU. No other table input is accepted.
@@ -349,25 +354,24 @@ The raylib client is single-threaded and fixed at **1280×800**. `main.c` initia
 
 ## Build system
 
-- `Makefile` (root) compiles `nob.c` into `nob.exe` with `$(CC) -std=c11 -O2 -Wall -Wextra`, then runs `./nob <target>`. Targets: `all/build`, `run`, `test`, `release`, `relay`, `run-relay`, `clean`; `ARGS="..."` is appended. Deleting `nob.exe` and calling `cc -o nob nob.c && ./nob ...` is equivalent.
+- `Makefile` (root) compiles `nob.c` into `nob.exe` with `$(CC) -std=c11 -O2 -Wall -Wextra`, then runs `./nob <target>`. Targets: `all/build`, `run`, `test`, `release`, `clean`; `ARGS="..."` is appended and `make run ARGS="--relay --port 7777"` runs the relay-only mode. Deleting `nob.exe` and calling `cc -o nob nob.c && ./nob ...` is equivalent.
 - `nob.c` uses vendored `nob.h` v3.11.0 (`NOB_GO_REBUILD_URSELF_PLUS(argc, argv, "nob.h")`). It defines:
-  - `client_sources`: `main.c`, `app.c`, `ui/ui.c`, `ui/assets.c`, chess core, protocol, net, conn, online.
-  - `relay_sources`: `relay/main.c`, `relay.c`, protocol, net, conn.
+  - `client_sources`: `main.c`, `app.c`, `ui/ui.c`, `ui/assets.c`, chess core, protocol, net, conn, relay/relay.c, online.
   - `test_sources`: eight C test files (all except `test.h`) + chess core + protocol + net + conn + relay.c + online.c.
-  - `client_inputs`, `relay_inputs`, `test_inputs`: explicit source + header mtime lists for `nob_needs_rebuild`.
+  - `client_inputs`, `test_inputs`: explicit source + header mtime lists for `nob_needs_rebuild`.
 - `compile_sources(output, sources, count, profile, link_flags)` builds one command per target:
   - flags: `-std=c11 -Wall -Wextra -Wpedantic -Wshadow -Wconversion -Wstrict-prototypes -Wmissing-prototypes -Isrc`; optional `-Ivendor/raylib/include`.
   - profiles: `PROFILE_DEBUG` (`-O0 -g3 -DCHESS_DEBUG`), `PROFILE_RELEASE` (`-O2 -DNDEBUG`), `PROFILE_TEST` (`-O2 -g3 -DCHESS_DEBUG`).
   - link flags: `LINK_RAYLIB` (`-Lvendor/raylib/lib -lraylib`, Windows `-lopengl32 -lgdi32 -lwinmm`; POSIX `-lm -lpthread -ldl`), `LINK_NETWORK` (Windows `-lws2_32 -lbcrypt`).
 - Asset staging: before returning from `build_client`, `stage_assets(exe_dir)` deletes any existing `<exe_dir>/assets` and recursively copies `assets/` to it. This makes each staged asset tree a clean mirror; it also means build logs are verbose.
-- Outputs: `build/debug/chess.exe`, `build/release/chess.exe`, `build/relay/chess-relay.exe`, `build/tests/chess_tests.exe`.
+- Outputs: `build/debug/chess.exe`, `build/release/chess.exe`, `build/tests/chess_tests.exe`. There is no separate relay executable.
 - `nob clean` deletes `build/` recursively; `.gitignore` excludes `/build/`, `/nob`, `/nob.exe`, editor/OS noise.
 
 ## Verification summary
 
-`make test` compiles and runs the headless suite: **13,713 checks, 0 failures** in the latest local run (~6 s including compile). Details and test design are in [testing.md](testing.md).
+`make test` compiles and runs the headless suite: **13,733 checks, 0 failures** in the latest local run (~6 s including compile). Details and test design are in [testing.md](testing.md).
 
-Manual client checks performed during wiring: host/guest room creation and join, White/Black color assignment and board orientation, guest move requests and host confirmation, move sheet updates, draw offer/decline/accept, rematch color swap and sheet reset, resign, Return-to-menu failure overlay, local selection/promotion/undo/new game/flip, and leave/resign confirmations. These are manual; the UI has no automated tests yet.
+Manual client checks performed during wiring: host/guest room creation and join (including two instances on one PC with the host's embedded relay), White/Black color assignment and board orientation, guest move requests and host confirmation, move sheet updates, draw offer/decline/accept, rematch color swap and sheet reset, resign, Return-to-menu failure overlay, local selection/promotion/undo/new game/flip, and leave/resign confirmations. These are manual; the UI has no automated tests yet.
 
 ## Trust, security, and known limits
 

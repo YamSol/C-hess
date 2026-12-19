@@ -23,8 +23,7 @@ Everything else is vendored: raylib 6.2 (`vendor/raylib/`), `nob.h` (`nob.h`), f
 
 ```sh
 make test        # all headless suites, zero failures
-make release     # optimized client must build without warnings
-make relay       # relay must build
+make release     # optimized client (includes the embedded relay) must build without warnings
 ```
 
 Also do at least one manual smoke test of the client flow you changed. The manual checklist is in [docs/testing.md](docs/testing.md#manual-client-smoke-checklist). For UI changes, include a 1280×800 screenshot (window client area only) in the pull request.
@@ -80,13 +79,13 @@ Also do at least one manual smoke test of the client flow you changed. The manua
 
 - `nob.c` is the only build definition. Add new source/header files to the explicit `*_sources` and `*_inputs` arrays; the input lists are required for rebuild detection.
 - Do not duplicate compiler flags or source lists in `Makefile`; it is only a launcher.
-- Test both `make test`, `make release`, `make relay`, and a clean `make clean && make` after build changes.
+- Test both `make test`, `make release`, and a clean `make clean && make` after build changes.
 
 ## Commit and PR checklist
 
 - [ ] Commit(s) are atomic and self-explanatory; no tool/agent attribution anywhere.
 - [ ] `make test` passes; totals in README/testing docs updated only if they changed.
-- [ ] `make release` and `make relay` build without warnings.
+- [ ] `make release` builds without warnings.
 - [ ] Docs updated for behavior, protocol, architecture, or design changes.
 - [ ] UI change verified manually and screenshot attached.
 - [ ] New third-party assets have a license and are credited in `assets/CREDITS.md` or `vendor/README.md`.

@@ -24,4 +24,14 @@ void relay_poll(Relay *relay);
 /* Portable short sleep for the server main loop. */
 void relay_sleep_ms(unsigned milliseconds);
 
+/*
+ * True when host names this machine's loopback interface: 127.0.0.0/8,
+ * "localhost" (case-insensitive), or "::1". Used to decide whether a player
+ * instance may start an embedded relay for the configured relay address.
+ */
+bool relay_host_is_loopback(const char *host);
+
+/* Strict decimal parse of a TCP port in 1..65535. */
+bool relay_parse_port(const char *text, uint16_t *port_out);
+
 #endif /* RELAY_H */

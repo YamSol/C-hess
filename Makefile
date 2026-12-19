@@ -4,15 +4,16 @@
 #   make run        build debug and launch (ARGS="..." is forwarded)
 #   make test       build and run tests
 #   make release    build optimized
-#   make relay      build the relay server
-#   make run-relay  build and launch the relay (ARGS="--port 7777")
 #   make clean      remove build/
+#
+# Relay-only mode uses the same executable:
+#   make run ARGS="--relay --port 7777"
 
 CC ?= cc
 EXE := $(if $(filter Windows_NT,$(OS)),.exe,)
 NOB := nob$(EXE)
 
-.PHONY: all build run test release relay run-relay clean
+.PHONY: all build run test release clean
 
 all: $(NOB)
 	@./$(NOB) $(ARGS)
@@ -27,12 +28,6 @@ test: $(NOB)
 
 release: $(NOB)
 	@./$(NOB) release
-
-relay: $(NOB)
-	@./$(NOB) relay
-
-run-relay: $(NOB)
-	@./$(NOB) run-relay $(ARGS)
 
 clean: $(NOB)
 	@./$(NOB) clean

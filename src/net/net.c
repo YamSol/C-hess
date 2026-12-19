@@ -136,7 +136,12 @@ NetResult net_tcp_listen(const char *port, int backlog, NetSocket *out)
         if (native_invalid(native)) continue;
 
         int one = 1;
+#if defined(_WIN32)
+        /* On Windows SO_REUSEADDR lets a second socket steal an active port. */
+        (void)setsockopt(native, SOL_SOCKET, SO_EXCLUSIVEADDRUSE, (const char *)&one, (NetSockLen)sizeof(one));
+#else
         (void)setsockopt(native, SOL_SOCKET, SO_REUSEADDR, (const char *)&one, (NetSockLen)sizeof(one));
+#endif
 
         if (bind(native, ai->ai_addr, (NetSockLen)ai->ai_addrlen) != 0 ||
             listen(native, backlog) != 0) {

@@ -30,11 +30,12 @@ C11 · raylib 6.2 · [nob.h](https://github.com/tsoding/nob.h) v3.11.0 · Window
 ## Features
 
 - **Complete rules in pure C11.** Legal move generation, castling through check, en passant, promotions, checkmate, stalemate, FIDE draw rules, SAN, FEN, and Zobrist hashing. The rules core uses no raylib, no networking headers, and no hidden allocations.
+- **One executable for every role.** The same C-hess binary is the desktop client, hosts the room relay in-process when hosting on loopback, or runs relay-only with `--relay`. Two instances on one PC play through `127.0.0.1` with no setup.
 - **Host-authoritative online play.** The host validates every move against its own `Game`; the guest mirrors snapshots. A small TCP relay pairs players by six-character room code and never parses chess payloads.
 - **Local hot-seat as a first-class mode.** The same engine and table drive a two-player local game with undo.
 - **Bounded, testable networking.** Non-blocking sockets, an incremental frame decoder, a 64 KB bounded send queue, strict length checks, and no networking threads in the client.
 - **Room flow for real use.** Host a room, copy the code, join from a second client, survive denied moves, draw offers, claims, resignations, rematches with color swap, peer disconnects, and relay errors.
-- **Verification you can run offline.** 13,713 checks across 9 suites, including standard perft positions and real loopback TCP tests for the relay and online session. No external network is required.
+- **Verification you can run offline.** 13,733 checks across 9 suites, including standard perft positions and real loopback TCP tests for the relay and online session. No external network is required.
 - **Reproducible build.** A thin `Makefile` forwards to `nob.c`; raylib, fonts, and pieces are vendored. No CMake, package manager, or download step is needed to build.
 
 ## Quick start
@@ -43,7 +44,6 @@ Requirements:
 
 - **Windows x64** (the tested target; the socket layer has untested POSIX branches)
 - [**w64devkit**](https://github.com/skeeto/w64devkit) 2.x on `PATH` (tested with 2.12.1: GCC 16.2.0, GNU Make 4.4.1)
-- Nothing else — raylib 6.2, `nob.h` v3.11.0, fonts, and pieces live in the repo
 
 ```sh
 git clone https://github.com/YamSol/C-hess.git
@@ -57,43 +57,50 @@ Expected tail of `make test`:
 ```text
 PASS test_relay_loopback
 PASS test_online_loopback
-13713 checks, 0 failures
+13733 checks, 0 failures
 ```
 
 `make run` opens a 1280×800 raylib window. The menu currently uses the retired Match Sheet shell while the replacement table is being ported; the playable local/online table lives behind **Local table**, **Host a game**, and **Join a game**.
 
 ## Play online
 
-Online play uses a relay you run yourself. Both players make outbound TCP connections to it, so nobody opens a listening port on their own machine.
+One executable does everything. The C-hess window also carries the room relay: hosting a game on a loopback relay address (`127.0.0.1` by default) starts the relay inside that instance when no relay is already listening on the port. No separate process or terminal is needed.
 
-**Locally (three terminals):**
+**Two instances on one PC:**
 
 ```sh
-# Terminal 1 — room relay on 0.0.0.0:7777
-make run-relay
-
-# Terminal 2 — host
-make run
-# Choose "Host a game" → pick White or Black → "Open room" → share the 6-character code
-
-# Terminal 3 — guest
-make run
-# Choose "Join a game" → type the code → "Take a seat"
+make run    # instance 1 — Host a game → pick White or Black → Open room → note the code
+make run    # instance 2 — Join a game → type the code → Take a seat
 ```
 
-**Across the internet:** deploy `build/relay/chess-relay.exe` on a reachable host and point both clients at it with `CHESS_RELAY=host:port` before launching:
+The host instance's embedded relay accepts the guest on `127.0.0.1:7777`; the host can also run other things while the window is open because the relay is polled from its frame loop. If a relay is already listening on that address, a new instance simply uses it. Close the relay-carrying instance only after its table is finished.
+
+**Relay-only mode:** the same executable can run just the relay, with no window:
 
 ```sh
-# PowerShell
+./build/release/chess.exe --relay                # 0.0.0.0:7777
+./build/release/chess.exe --relay --port 9000    # custom port
+make run ARGS="--relay --port 7777"              # via Make
+```
+
+**Across the internet:** run one instance as a relay on a reachable host and point both players at it with `CHESS_RELAY=host:port` before launching:
+
+```sh
+# On the relay host (no window)
+./chess.exe --relay --port 7777
+```
+
+```sh
+# PowerShell client
 $env:CHESS_RELAY = "203.0.113.5:7777"; make run
 ```
 
 ```sh
-# POSIX shell
+# POSIX shell client
 CHESS_RELAY=203.0.113.5:7777 make run
 ```
 
-Default relay address is `127.0.0.1:7777`. The relay accepts `--port 0-65535`; the client UI reads the address from `CHESS_RELAY`.
+Default relay address is `127.0.0.1:7777`. The client reads the relay address from `CHESS_RELAY`; `--port 0-65535` is used in relay mode (default `7777`).
 
 Flow at a glance:
 
@@ -129,11 +136,9 @@ Drag-and-drop, keyboard move-history browsing, board annotations, clocks, chat, 
 | Command | Result |
 |---|---|
 | `make` / `make build` | Debug client → `build/debug/chess.exe` |
-| `make run` | Build debug and launch; extra `ARGS="..."` are forwarded |
+| `make run` | Build debug and launch; extra `ARGS="..."` are forwarded (for example `ARGS="--relay --port 7777"`) |
 | `make release` | Optimized client → `build/release/chess.exe` |
 | `make test` | Build and run `build/tests/chess_tests.exe` |
-| `make relay` | Optimized relay → `build/relay/chess-relay.exe` |
-| `make run-relay` | Build and run the relay (`ARGS="--port 7777"`) |
 | `make clean` | Delete `build/` |
 
 Without Make:
@@ -142,9 +147,8 @@ Without Make:
 cc -std=c11 -O2 -o nob nob.c
 ./nob          # debug build
 ./nob test     # tests
-./nob run      # launch
+./nob run      # launch (forward args, e.g. ./nob run --relay)
 ./nob release  # release client
-./nob relay    # relay
 ```
 
 - **Profiles:** debug (`-O0 -g3 -DCHESS_DEBUG`), release (`-O2 -DNDEBUG`), tests (`-O2 -g3 -DCHESS_DEBUG` so perft stays fast while assertions remain on).
@@ -157,23 +161,24 @@ cc -std=c11 -O2 -o nob nob.c
 
 ```mermaid
 flowchart LR
-    subgraph Client["C-hess desktop client (C11 + raylib)"]
+    subgraph Client["C-hess instance (C11 + raylib)"]
         UI["ui/ — rendering, layout, assets, input"]
-        APP["app — screens, selection, promotion, notices"]
+        APP["app — screens, embedded relay lifecycle"]
         ONLINE["online — host/guest session state machine"]
+        RELAY["relay/ — rooms, pairing, opaque forwarding"]
         CORE["chess/ — position, movegen, SAN, game"]
         NET["net/ — non-blocking sockets + framed Conn"]
         PROTO["protocol/ — frame + message codecs"]
         UI --> APP
         APP --> CORE
         APP --> ONLINE
+        APP --> RELAY
         ONLINE --> CORE
         ONLINE --> NET
         NET --> PROTO
     end
 
-    RELAY["chess-relay — rooms, pairing, opaque forwarding"]
-    PEER["Other player"]
+    PEER["Second C-hess instance"]
 
     ONLINE <-->|"TCP: framed messages"| RELAY
     RELAY <-->|"TCP: framed messages"| PEER
@@ -182,9 +187,9 @@ flowchart LR
 - **`src/chess/`** — pure rules. 0x88 board, one-byte piece encoding `(color << 3) | type`, `Move { from, to, promo }` with derived capture/castling/en-passant semantics, snapshot-based `Game`, incremental Zobrist hashing, FEN, SAN, and FIDE draw status. No raylib, no malloc, no I/O.
 - **`src/protocol/`** — 8-byte header (`CH`, version, kind, big-endian payload length ≤ 2048), incremental parser, typed encoders/decoders for room and game messages.
 - **`src/net/`** — Winsock2 non-blocking TCP and `Conn`: an incremental frame reader plus a bounded 64 KB outgoing queue. A slow peer is disconnected instead of growing memory.
-- **`src/relay/`** — separate executable. Validates `HELLO`-first ordering, creates rooms with OS-random codes, pairs a host with one guest, forwards game frames opaquely, expires unfilled rooms after 10 minutes, and notifies the survivor on peer leave.
+- **`src/relay/`** — room relay shared by both roles, compiled into the same executable. Hosting through a loopback relay address starts it in-process when no relay is already listening there; the app polls it each frame. The same binary runs it headless with `--relay [--port N]`. It validates `HELLO`-first ordering, creates rooms with OS-random codes, pairs a host with one guest, forwards game frames opaquely, expires unfilled rooms after 10 minutes, and notifies the survivor on peer leave.
 - **`src/online.c`** — client session state machine. Host owns the authoritative `Game` and emits snapshots after every accepted change; guest mirrors snapshots, keeps an incremental SAN sheet, and gates input while a move request is pending.
-- **`src/app.c` + `src/ui/`** — screens (`MENU → HOST_LOBBY / JOIN_LOBBY → TABLE`), local vs online table adapters, click selection, promotion overlay, confirmations, and raylib rendering. The UI never decides chess rules.
+- **`src/app.c` + `src/ui/`** — screens (`MENU → HOST_LOBBY / JOIN_LOBBY → TABLE`), embedded relay lifecycle for hosting, local vs online table adapters, click selection, promotion overlay, confirmations, and raylib rendering. The UI never decides chess rules.
 - **Trust model:** casual play. The host can cheat because it owns the game; there are no accounts, ratings, wagers, TLS, or anti-cheat. See [Limitations and non-goals](#limitations-and-non-goals).
 
 Deep dive: [docs/architecture.md](docs/architecture.md). Test matrix: [docs/testing.md](docs/testing.md).
@@ -196,7 +201,7 @@ Deep dive: [docs/architecture.md](docs/architecture.md). Test matrix: [docs/test
 | Rules core (`src/chess`) | **Done.** Full legal movegen, FEN, SAN, game results, claimable/automatic draws, perft suite |
 | Protocol (`src/protocol`) | **Done.** All current session and game messages encoded/decoded with strict bounds |
 | Transport + framing (`src/net`) | **Done.** Non-blocking Winsock2 TCP, framed `Conn`, bounded queues |
-| Relay (`src/relay`) | **Done.** Room creation/join, opaque forwarding, peer-left, errors, expiry; 64 clients / 64 rooms |
+| Relay (`src/relay`) | **Done.** Embedded in the player executable for loopback hosting, or headless via `--relay`; room creation/join, opaque forwarding, peer-left, errors, expiry; 64 clients / 64 rooms |
 | Online client session (`src/online`) | **Done.** Host/guest flows, move validation, draw/claim/resign/rematch, disconnect handling, loopback tests |
 | raylib client (`src/app`, `src/ui`) | **Playable, provisional look.** Local and online tables work; visual layer is awaiting the Lichess-style redesign port |
 | Design prototype (`design/`) | **Delivered, in review.** OpenDesign prototype with 36 states, `DESIGN_SPEC.md`, and screenshots; not yet ported |
@@ -236,7 +241,7 @@ make test
 | `test_relay_loopback` | Real loopback sockets against an in-process relay: hello, create/join, room full/not found, opaque forwarding, peer-left, re-create, bad-order disconnect |
 | `test_online_loopback` | Two full `OnlineSession`s via the in-process relay: host/guest play, illegal moves, draw offer/decline/accept, rematch with color swap, resignation, threefold claim, peer disconnect |
 
-**Latest local result:** 13,713 checks, 0 failures (about 6 seconds including compile on the development machine). Details, perft numbers, and the manual UI smoke checklist are in [docs/testing.md](docs/testing.md).
+**Latest local result:** 13,733 checks, 0 failures (about 6 seconds including compile on the development machine). Details, perft numbers, and the manual UI smoke checklist are in [docs/testing.md](docs/testing.md).
 
 ## Repository layout
 
@@ -251,7 +256,7 @@ make test
 │   ├── chess/                # pure C11 rules core (no raylib, no malloc)
 │   ├── protocol/             # frame + typed message codecs
 │   ├── net/                  # non-blocking TCP + framed Conn
-│   ├── relay/                # chess-relay executable
+│   ├── relay/                # room relay (embedded on host, or --relay mode)
 │   └── ui/                   # raylib rendering, assets, theme, input polling
 ├── tests/                    # 9 headless suites (no raylib)
 ├── docs/

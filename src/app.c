@@ -4,6 +4,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "net/net.h"
 #include "ui/ui.h"
 
 static const char ROOM_ALPHABET[] = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
@@ -36,6 +37,47 @@ static void init_relay_config(App *app)
         }
     } else if (strlen(env) < sizeof(app->relay_host)) {
         copy_cstr(app->relay_host, sizeof(app->relay_host), env);
+    }
+}
+
+static bool relay_accepts_connections(const char *host, const char *port)
+{
+    if (!net_init()) return false;
+    NetSocket sock = net_tcp_connect_start(host, port);
+    if (sock == NET_SOCKET_INVALID) return false;
+
+    bool listening = false;
+    for (int attempt = 0; attempt < 25; ++attempt) {
+        NetResult result = net_connect_poll(sock);
+        if (result == NET_OK) {
+            listening = true;
+            break;
+        }
+        if (result != NET_WOULD_BLOCK) break;
+        relay_sleep_ms(2);
+    }
+    net_close(sock);
+    return listening;
+}
+
+/*
+ * The player executable can act as relay and player at once. When hosting
+ * through a loopback relay address and nobody is listening there yet, bind the
+ * port in-process. If another instance already owns the port, just use it.
+ */
+static void ensure_local_relay(App *app)
+{
+    if (app->local_relay) return;
+    if (!relay_host_is_loopback(app->relay_host)) return;
+
+    uint16_t port = 0;
+    if (!relay_parse_port(app->relay_port, &port)) return;
+    if (relay_accepts_connections(app->relay_host, app->relay_port)) return;
+
+    char error[160];
+    app->local_relay = relay_create(port, error, sizeof(error));
+    if (!app->local_relay) {
+        fprintf(stderr, "c-hess: could not start local relay: %s\n", error);
     }
 }
 
@@ -145,6 +187,8 @@ void app_shutdown(App *app)
     if (!app) return;
     online_destroy(app->online);
     app->online = NULL;
+    relay_destroy(app->local_relay);
+    app->local_relay = NULL;
 }
 
 static void update_menu(App *app, const UiInput *input, bool mouse_moved, float dt)
@@ -229,6 +273,7 @@ static void update_host_lobby(App *app, const UiInput *input)
     case UI_ACTION_HOST_OPEN_ROOM:
         if (state == ONLINE_IDLE) {
             app_clear_notice(app);
+            ensure_local_relay(app);
             if (!online_host(app->online, app->relay_host, app->relay_port, app->host_choice)) {
                 const char *message = online_message(app->online);
                 app_show_error(app, message[0] ? message : "Could not reach the relay.");
@@ -587,6 +632,8 @@ void app_update(App *app, float dt)
             app->confirm_resign = false;
         }
     }
+
+    if (app->local_relay) relay_poll(app->local_relay);
 
     if (app->screen != APP_SCREEN_MENU) {
         OnlineState state = online_state(app->online);

@@ -1,6 +1,6 @@
 # Testing
 
-Everything below runs offline on the development machine with `make test`. No external network, relay binary, database, or raylib window is required.
+Everything below runs offline on the development machine with `make test`. No external network, relay process, database, or raylib window is required.
 
 ## Running
 
@@ -19,7 +19,7 @@ build/tests/chess_tests.exe   # run the existing binary directly
 - `src/relay/relay.c`;
 - `src/online.c`.
 
-It does **not** link raylib, `src/relay/main.c`, `src/app.c`, or `src/ui/`. Tests use the `PROFILE_TEST` flags (`-O2 -g3 -DCHESS_DEBUG`): optimized for perft speed while keeping `assert()` active. Link libraries: `ws2_32` and `bcrypt` on Windows.
+It does **not** link raylib, `src/main.c`, `src/app.c`, or `src/ui/`. Tests use the `PROFILE_TEST` flags (`-O2 -g3 -DCHESS_DEBUG`): optimized for perft speed while keeping `assert()` active. Link libraries: `ws2_32` and `bcrypt` on Windows.
 
 Latest local result on Windows x64 (w64devkit 2.12.1, GCC 16.2.0):
 
@@ -34,7 +34,7 @@ PASS test_game
 PASS test_protocol
 PASS test_relay_loopback
 PASS test_online_loopback
-13713 checks, 0 failures
+13733 checks, 0 failures
 ```
 
 Elapsed: about 6 seconds including compilation and staging. The count grows whenever tests are added; trust the number printed by the current run over this snapshot.
@@ -125,7 +125,7 @@ Uses one static `Game` reinitialized per scenario (avoids placing ~330 KB on the
 
 ### `test_relay_loopback` — `tests/test_relay.c`
 
-Runs an in-process `Relay` on port 0 (ephemeral) and connects real clients over `127.0.0.1` using `Conn`s. Pump loops alternate `relay_poll`, `conn_flush`, and small waits, with a bounded iteration count (4,000) so failures time out rather than hang forever. Covered sequence:
+First checks the relay-address helpers: `relay_host_is_loopback` accepts `127.0.0.0/8`, `localhost` (any case), and `::1` while rejecting LAN addresses and malformed input; `relay_parse_port` accepts strict decimals in `1..65535` and rejects `0`, overflow, and trailing characters. Then it runs an in-process `Relay` on port 0 (ephemeral), verifies a second `relay_create` on the same port fails (the listener is exclusive), and connects real clients over `127.0.0.1` using `Conn`s. Pump loops alternate `relay_poll`, `conn_flush`, and small waits, with a bounded iteration count (4,000) so failures time out rather than hang forever. Covered sequence:
 
 1. Connect host, guest, extra; send `HELLO` on each.
 2. Host `CREATE_ROOM` → `ROOM_CREATED` with a valid code.
@@ -158,7 +158,7 @@ The `WAIT_UNTIL` macro inside this file runs up to 20,000 pump steps per conditi
 ## What is not covered
 
 - **UI:** no automated tests for raylib drawing, hit-testing coordinates, keyboard handling, promotion overlays, or visual layout. Those were smoke-tested manually during wiring (see the checklist below).
-- **Relay as a process:** tests cover the relay logic in-process; the standalone `chess-relay.exe` CLI was only launched manually to confirm it listens.
+- **Embedded relay and `--relay` mode:** tests cover the relay logic in-process and the address helpers. The app wiring that starts the embedded relay when hosting on loopback, and the `--relay` CLI mode, are smoke-tested manually (see the checklist below).
 - **Timers/expiry:** the 10-minute unfilled-room expiry and 15-second pre-`HELLO` timeout are code-reviewed but not deterministically tested (they use wall-clock helpers, not injected time).
 - **Fuzzing/soak:** no fuzz harness for frame decoders or long-running connection soak; decoders are bounded and unit-tested against malformed inputs.
 - **Sanitizers:** no ASan/UBSan build profile is wired into `nob` yet. If you add one, use a GCC/Clang toolchain with working sanitizer runtime for the host.
@@ -166,16 +166,22 @@ The `WAIT_UNTIL` macro inside this file runs up to 20,000 pump steps per conditi
 
 ## Manual client smoke checklist
 
-Run with the current client binary; on Windows, use two terminals for host/guest and a third for the relay:
+Run the single `chess.exe` in two instances on the same PC; hosting starts the embedded relay automatically, so no third terminal or relay process is needed:
 
 ```sh
-make run-relay                                   # terminal 1
-make run                                         # terminal 2 (host)
-make run                                         # terminal 3 (guest)
+make run                                         # instance 1 (host)
+make run                                         # instance 2 (guest)
 ```
 
-- [ ] Relay prints `chess-relay listening on 0.0.0.0:7777`.
-- [ ] Host: Menu → Host a game → select White or Black → Open room → six-character code appears, Cancel room/Back enabled.
+Relay-only mode uses the same binary:
+
+```sh
+./build/debug/chess.exe --relay --port 7777      # headless; prints "c-hess relay listening on 0.0.0.0:7777"
+```
+
+- [ ] Relay-only mode prints `c-hess relay listening on 0.0.0.0:7777`; a second relay on the same port refuses to start with an "already in use" message; `--help` lists the flags.
+- [ ] Host: Menu → Host a game → select White or Black → Open room → embedded relay starts on `127.0.0.1:7777` with no extra process; six-character code appears, Cancel room/Back enabled. If a relay is already listening on that port, the host reuses it instead of failing.
+- [ ] Second instance on the same PC joins the host's code and reaches the table.
 - [ ] Guest: Menu → Join a game → wrong code → error notice appears and editing works again; correct code → table opens.
 - [ ] Wrong-code join error text is readable; `Back` returns to the menu; host can cancel a waiting room and reopen.
 - [ ] Board orientation: each side sees its own color at the bottom by default; **Flip board** mirrors ranks/files.
@@ -187,7 +193,8 @@ make run                                         # terminal 3 (guest)
 - [ ] Rematch: request from either side; accepting starts a new game with swapped colors and an empty move sheet.
 - [ ] Leave table during a live game requires two clicks; the remaining player sees the “Opponent left the table.” overlay with Return to menu.
 - [ ] Local table: New game, Undo move, Claim draw (when shown), Flip board, Leave confirmation; `game_init` reset works after a finished game.
-- [ ] Closing the relay while connected produces the failure overlay on both clients.
+- [ ] Closing the host instance (the embedded relay owner) while connected produces the failure overlay on the guest.
+- [ ] With `CHESS_RELAY` pointing at a headless `--relay` instance, two player instances still connect and play normally.
 - [ ] Window resize is not supported (fixed 1280×800); UI stays crisp at 100% Windows scaling.
 
 ## Adding tests

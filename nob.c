@@ -34,6 +34,7 @@ static const char *client_sources[] = {
     "src/protocol/protocol.c",
     "src/net/net.c",
     "src/net/conn.c",
+    "src/relay/relay.c",
     "src/online.c",
 };
 
@@ -43,6 +44,8 @@ static const char *client_inputs[] = {
     "src/app.h",
     "src/online.c",
     "src/online.h",
+    "src/relay/relay.h",
+    "src/relay/relay.c",
     "src/ui/ui.c",
     "src/ui/ui.h",
     "src/ui/assets.c",
@@ -64,26 +67,6 @@ static const char *client_inputs[] = {
     "src/net/net.c",
     "src/net/conn.h",
     "src/net/conn.c",
-};
-
-static const char *relay_sources[] = {
-    "src/relay/main.c",
-    "src/relay/relay.c",
-    "src/net/net.c",
-    "src/net/conn.c",
-    "src/protocol/protocol.c",
-};
-
-static const char *relay_inputs[] = {
-    "src/relay/main.c",
-    "src/relay/relay.c",
-    "src/relay/relay.h",
-    "src/net/net.c",
-    "src/net/net.h",
-    "src/net/conn.c",
-    "src/net/conn.h",
-    "src/protocol/protocol.c",
-    "src/protocol/protocol.h",
 };
 
 static const char *test_sources[] = {
@@ -142,7 +125,7 @@ static const char *test_inputs[] = {
 
 static void usage(const char *program)
 {
-    nob_log(NOB_INFO, "Usage: %s [build|run|test|release|relay|run-relay|clean|help]", program);
+    nob_log(NOB_INFO, "Usage: %s [build|run|test|release|clean|help]", program);
 }
 
 static void add_common_flags(Nob_Cmd *cmd, BuildProfile profile)
@@ -224,23 +207,6 @@ static bool build_client(bool release)
     return stage_assets(exe_dir);
 }
 
-static bool build_relay(void)
-{
-    const char *exe_dir = BUILD_DIR "relay/";
-    const char *output = nob_temp_sprintf("%schess-relay%s", exe_dir, EXE_EXT);
-    if (!nob_mkdir_if_not_exists(exe_dir)) return false;
-
-    int rebuild_is_needed = nob_needs_rebuild(output, relay_inputs, NOB_ARRAY_LEN(relay_inputs));
-    if (rebuild_is_needed < 0) return false;
-
-    if (rebuild_is_needed) {
-        if (!compile_sources(output, relay_sources, NOB_ARRAY_LEN(relay_sources), PROFILE_RELEASE, LINK_NETWORK)) return false;
-    } else {
-        nob_log(NOB_INFO, "%s is up-to-date", output);
-    }
-    return true;
-}
-
 static bool build_tests(bool run)
 {
     const char *output = BUILD_DIR "tests/chess_tests" EXE_EXT;
@@ -298,13 +264,6 @@ int main(int argc, char **argv)
     }
     if (strcmp(command, "test") == 0) {
         return build_tests(true) ? 0 : 1;
-    }
-    if (strcmp(command, "relay") == 0) {
-        return build_relay() ? 0 : 1;
-    }
-    if (strcmp(command, "run-relay") == 0) {
-        if (!build_relay()) return 1;
-        return run_program(BUILD_DIR "relay/chess-relay" EXE_EXT, argc, argv) ? 0 : 1;
     }
     if (strcmp(command, "clean") == 0) {
         if (nob_file_exists(BUILD_DIR) == 1) {

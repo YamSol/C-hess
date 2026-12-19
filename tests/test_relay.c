@@ -122,6 +122,28 @@ static bool expect_joined(Relay *relay, Conn *conn, const char *code, uint8_t ex
 
 void test_relay_loopback(void)
 {
+    TEST_CHECK(relay_host_is_loopback("127.0.0.1"));
+    TEST_CHECK(relay_host_is_loopback("127.0.0.42"));
+    TEST_CHECK(relay_host_is_loopback("localhost"));
+    TEST_CHECK(relay_host_is_loopback("LOCALHOST"));
+    TEST_CHECK(relay_host_is_loopback("::1"));
+    TEST_CHECK(!relay_host_is_loopback("192.168.0.10"));
+    TEST_CHECK(!relay_host_is_loopback("127.0.0.256"));
+    TEST_CHECK(!relay_host_is_loopback("127.0.0"));
+    TEST_CHECK(!relay_host_is_loopback("127.0.0.1.5"));
+    TEST_CHECK(!relay_host_is_loopback(""));
+    TEST_CHECK(!relay_host_is_loopback(NULL));
+
+    uint16_t parsed_port = 0;
+    TEST_CHECK(relay_parse_port("7777", &parsed_port));
+    TEST_EQ_INT(parsed_port, 7777);
+    TEST_CHECK(relay_parse_port("65535", &parsed_port));
+    TEST_EQ_INT(parsed_port, 65535);
+    TEST_CHECK(!relay_parse_port("0", &parsed_port));
+    TEST_CHECK(!relay_parse_port("65536", &parsed_port));
+    TEST_CHECK(!relay_parse_port("80x", &parsed_port));
+    TEST_CHECK(!relay_parse_port("", &parsed_port));
+
     char error[160];
     Relay *relay = relay_create(0, error, sizeof(error));
     TEST_CHECK(relay != NULL);
@@ -130,6 +152,11 @@ void test_relay_loopback(void)
         return;
     }
     TEST_CHECK(relay_port(relay) != 0);
+
+    /* The listening port is exclusive: a second relay cannot bind it. */
+    Relay *duplicate = relay_create(relay_port(relay), error, sizeof(error));
+    TEST_CHECK(duplicate == NULL);
+    if (duplicate) relay_destroy(duplicate);
 
     Conn *host = NULL;
     Conn *guest = NULL;

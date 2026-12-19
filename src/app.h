@@ -6,6 +6,7 @@
 
 #include "chess/chess.h"
 #include "online.h"
+#include "relay/relay.h"
 
 #define APP_WINDOW_WIDTH 1280
 #define APP_WINDOW_HEIGHT 800
@@ -64,6 +65,7 @@ typedef struct {
 
     char relay_host[APP_RELAY_HOST_CAP];
     char relay_port[APP_RELAY_PORT_CAP];
+    Relay *local_relay; /* embedded relay owned by this instance, when hosting locally */
     OnlineSession *online;
 
     ChessColor host_choice;

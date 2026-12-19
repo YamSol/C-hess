@@ -405,7 +405,7 @@ Relay *relay_create(uint16_t port, char *err, size_t err_cap)
     (void)snprintf(port_text, sizeof(port_text), "%u", (unsigned)port);
     if (net_tcp_listen(port_text, RELAY_BACKLOG, &relay->listener) != NET_OK) {
         if (err && err_cap > 0) {
-            snprintf(err, err_cap, "could not listen on port %u (socket error %d)", (unsigned)port, net_last_error());
+            snprintf(err, err_cap, "could not listen on port %u (already in use or unavailable)", (unsigned)port);
         }
         free(relay);
         return NULL;
@@ -529,4 +529,68 @@ void relay_sleep_ms(unsigned milliseconds)
 #else
     usleep(milliseconds * 1000u);
 #endif
+}
+
+static bool ascii_equal_nocase(const char *left, const char *right)
+{
+    while (*left != '\0' && *right != '\0') {
+        unsigned char a = (unsigned char)*left++;
+        unsigned char b = (unsigned char)*right++;
+        if (a >= 'A' && a <= 'Z') a = (unsigned char)(a - 'A' + 'a');
+        if (b >= 'A' && b <= 'Z') b = (unsigned char)(b - 'A' + 'a');
+        if (a != b) return false;
+    }
+    return *left == '\0' && *right == '\0';
+}
+
+static bool parse_ipv4_octet(const char **cursor, unsigned *out)
+{
+    const char *p = *cursor;
+    unsigned value = 0;
+    int digits = 0;
+    while (*p >= '0' && *p <= '9') {
+        if (++digits > 3) return false;
+        value = value * 10u + (unsigned)(*p - '0');
+        if (value > 255u) return false;
+        ++p;
+    }
+    if (digits == 0) return false;
+    *cursor = p;
+    *out = value;
+    return true;
+}
+
+bool relay_host_is_loopback(const char *host)
+{
+    if (!host || host[0] == '\0') return false;
+    if (ascii_equal_nocase(host, "localhost")) return true;
+    if (strcmp(host, "::1") == 0 || strcmp(host, "[::1]") == 0) return true;
+
+    const char *p = host;
+    unsigned first = 0;
+    if (!parse_ipv4_octet(&p, &first) || *p != '.') return false;
+    ++p;
+    for (int part = 0; part < 3; ++part) {
+        unsigned octet = 0;
+        if (!parse_ipv4_octet(&p, &octet)) return false;
+        if (part < 2) {
+            if (*p != '.') return false;
+            ++p;
+        }
+    }
+    return *p == '\0' && first == 127u;
+}
+
+bool relay_parse_port(const char *text, uint16_t *port_out)
+{
+    if (!text || text[0] == '\0') return false;
+    unsigned long value = 0;
+    for (const char *p = text; *p != '\0'; ++p) {
+        if (*p < '0' || *p > '9') return false;
+        value = value * 10ul + (unsigned long)(*p - '0');
+        if (value > 65535ul) return false;
+    }
+    if (value == 0ul) return false;
+    if (port_out) *port_out = (uint16_t)value;
+    return true;
 }
