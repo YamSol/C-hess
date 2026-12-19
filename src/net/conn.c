@@ -65,6 +65,24 @@ bool conn_send_empty(Conn *conn, uint8_t kind)
     return conn_send(conn, kind, NULL, 0);
 }
 
+bool conn_send_wire(Conn *conn, const uint8_t *wire, size_t wire_len)
+{
+    if (!conn || !conn->open || !wire) return false;
+    if (wire_len < PROTOCOL_HEADER_SIZE || wire_len > PROTOCOL_FRAME_CAP) return false;
+
+    if (conn->out_start + conn->out_count + wire_len > CONN_OUT_CAP) {
+        if (conn->out_count > 0 && conn->out_start > 0) {
+            memmove(conn->out_data, conn->out_data + conn->out_start, conn->out_count);
+            conn->out_start = 0;
+        }
+        if (conn->out_count + wire_len > CONN_OUT_CAP) return false;
+    }
+
+    memcpy(conn->out_data + conn->out_start + conn->out_count, wire, wire_len);
+    conn->out_count += wire_len;
+    return true;
+}
+
 ConnResult conn_flush(Conn *conn)
 {
     if (!conn || !conn->open) return CONN_CLOSED;

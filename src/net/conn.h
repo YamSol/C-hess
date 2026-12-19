@@ -38,6 +38,8 @@ bool conn_is_open(const Conn *conn);
 /* Queues one complete frame. Returns false if the peer is too slow / queue full. */
 bool conn_send(Conn *conn, uint8_t kind, const void *payload, size_t length);
 bool conn_send_empty(Conn *conn, uint8_t kind);
+/* Queues an already framed wire buffer (output of protocol_frame_encode or a typed encoder). */
+bool conn_send_wire(Conn *conn, const uint8_t *wire, size_t wire_len);
 
 /* Sends queued bytes without blocking. CONN_AGAIN means pending data remains. */
 ConnResult conn_flush(Conn *conn);

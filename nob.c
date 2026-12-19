@@ -69,6 +69,7 @@ static const char *test_sources[] = {
     "tests/test_game.c",
     "tests/test_protocol.c",
     "tests/test_relay.c",
+    "tests/test_online.c",
     "src/chess/position.c",
     "src/chess/movegen.c",
     "src/chess/san.c",
@@ -77,6 +78,7 @@ static const char *test_sources[] = {
     "src/net/net.c",
     "src/net/conn.c",
     "src/relay/relay.c",
+    "src/online.c",
 };
 
 static const char *test_inputs[] = {
@@ -89,6 +91,9 @@ static const char *test_inputs[] = {
     "tests/test_game.c",
     "tests/test_protocol.c",
     "tests/test_relay.c",
+    "tests/test_online.c",
+    "src/online.h",
+    "src/online.c",
     "src/chess/chess.h",
     "src/chess/types.h",
     "src/chess/position.h",

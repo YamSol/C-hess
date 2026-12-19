@@ -55,5 +55,6 @@ void test_san(void);
 void test_game(void);
 void test_protocol(void);
 void test_relay_loopback(void);
+void test_online_loopback(void);
 
 #endif /* TEST_H */
