@@ -7,23 +7,25 @@ C-hess is a C11 online chess client with a pure rules core, a small room-code re
 Requirements:
 
 - Windows x64
-- [w64devkit](https://github.com/skeeto/w64devkit) 2.x on `PATH` (GCC, GNU Make, gdb)
+- [w64devkit](https://github.com/skeeto/w64devkit) 2.x on `PATH` (GCC, GNU Make, gdb) — or just use `run.cmd`, which finds it or bootstraps a portable copy automatically
 - Git
 
-```sh
+```powershell
 git clone https://github.com/YamSol/C-hess.git
 cd C-hess
-make test
-make run
+.\run.cmd test
+.\run.cmd
 ```
+
+PowerShell equivalents with w64devkit on `PATH`: `make test`, `make run`.
 
 Everything else is vendored: raylib 6.2 (`vendor/raylib/`), `nob.h` (`nob.h`), fonts and pieces (`assets/`).
 
 ## Before opening a pull request
 
-```sh
-make test        # all headless suites, zero failures
-make release     # optimized client (includes the embedded relay) must build without warnings
+```powershell
+.\run.cmd test       # all headless suites, zero failures
+.\run.cmd release    # optimized client (includes the embedded relay) must build without warnings
 ```
 
 Also do at least one manual smoke test of the client flow you changed. The manual checklist is in [docs/testing.md](docs/testing.md#manual-client-smoke-checklist). For UI changes, include a 1280×800 screenshot (window client area only) in the pull request.

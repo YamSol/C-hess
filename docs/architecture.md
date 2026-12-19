@@ -366,6 +366,7 @@ The raylib client is single-threaded and fixed at **1280×800**. `main.c` seeds 
 
 ## Build system
 
+- `run.cmd` (root) is the Windows player entry point: it looks for `cc.exe`/`gcc.exe` on `PATH` or in common w64devkit folders (`%W64DEVKIT_HOME%`, `%USERPROFILE%\tools\w64devkit`, `%USERPROFILE%\w64devkit`, `%LOCALAPPDATA%\w64devkit`, `%LOCALAPPDATA%\C-hess\tools\w64devkit`, `C:\w64devkit`, repo-local `tools\w64devkit`), and if none exists downloads the pinned w64devkit 2.12.1 self-extractor to `%LOCALAPPDATA%\C-hess\tools` via `curl.exe` and extracts it. It then runs `make run|test|release|clean` when `make` is available, or compiles `nob.exe` with the found compiler and forwards the mode to it.
 - `Makefile` (root) compiles `nob.c` into `nob.exe` with `$(CC) -std=c11 -O2 -Wall -Wextra`, then runs `./nob <target>`. Targets: `all/build`, `run`, `test`, `release`, `clean`; `ARGS="..."` is appended and `make run ARGS="--relay --port 7777"` runs the relay-only mode. Deleting `nob.exe` and calling `cc -o nob nob.c && ./nob ...` is equivalent.
 - `nob.c` uses vendored `nob.h` v3.11.0 (`NOB_GO_REBUILD_URSELF_PLUS(argc, argv, "nob.h")`). It defines:
   - `client_sources`: `main.c`, `app.c`, `settings.c`, `ui/ui.c`, `ui/assets.c`, `ui/theme.c`, `ui/icons.c`, chess core, protocol, net, conn, relay/relay.c, online.

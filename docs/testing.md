@@ -4,9 +4,13 @@ Everything below runs offline on the development machine with `make test`. No ex
 
 ## Running
 
+```powershell
+.\run.cmd test        # Windows one-step: finds/bootstraps w64devkit, builds, runs suites
+```
+
 ```sh
-make test           # compile and run all headless suites
-./nob test          # same, without Make
+make test             # compile and run all headless suites (w64devkit on PATH)
+./nob test            # same, without Make
 build/tests/chess_tests.exe   # run the existing binary directly
 ```
 

@@ -10,22 +10,46 @@ C11 · raylib 6.2 · [nob.h](https://github.com/tsoding/nob.h) v3.11.0 · Window
 
 *The C11 + raylib client: online table after 1.e4 e5, with clocks, move list, and quiet icon controls.*
 
-## Contents
+## Quick start
 
-- [Features](#features)
-- [Quick start](#quick-start)
-- [Play online](#play-online)
-- [Controls](#controls)
-- [Build system](#build-system)
-- [Architecture](#architecture)
-- [Status](#status)
-- [Design direction](#design-direction)
-- [Testing](#testing)
-- [Repository layout](#repository-layout)
-- [Limitations and non-goals](#limitations-and-non-goals)
-- [Documentation](#documentation)
-- [Acknowledgments](#acknowledgments)
-- [License](#license)
+**Windows 10/11 x64. Three steps, no PATH setup, no separate relay.**
+
+### 1. Get the code
+
+```powershell
+git clone https://github.com/YamSol/C-hess.git
+cd C-hess
+```
+
+(Or download the ZIP from GitHub and extract it.)
+
+### 2. Run it
+
+```powershell
+.\run.cmd
+```
+
+The first run builds the game and opens the window. `run.cmd` looks for [w64devkit](https://github.com/skeeto/w64devkit) on `PATH` and in common folders (`%USERPROFILE%\tools\w64devkit`, `C:\w64devkit`, ...). If no compiler is found, it downloads a portable w64devkit once (~70 MB, internet needed for that first run) into `%LOCALAPPDATA%\C-hess\tools`, then builds and launches automatically. Later runs open in a couple of seconds. You can also double-click `run.cmd` in Explorer.
+
+### 3. Play
+
+The window opens on the **Play** screen:
+
+- **Local table** — two players on this PC, untimed, with takeback.
+- **Host a game** — choose **White**, **Random**, or **Black**, click **Open room**, then **Copy** the 6-character code. The relay starts inside this window automatically.
+- **Join with code** — paste the code from the host and click **Join**. Both windows show the same game with 60-second clocks.
+
+To play online against yourself on one PC, run `.\run.cmd` a second time and join the code from the first window. For a friend on another PC, see [Play online](#play-online).
+
+### Optional: run the tests
+
+```powershell
+.\run.cmd test
+```
+
+Expected tail: `13812 checks, 0 failures`.
+
+Settings (theme, board, piece set, sound, coordinates, relay) are saved to `settings.cfg` next to the executable. `run.cmd` also accepts `release` and `clean`.
 
 ## Features
 
@@ -37,31 +61,7 @@ C11 · raylib 6.2 · [nob.h](https://github.com/tsoding/nob.h) v3.11.0 · Window
 - **Bounded, testable networking.** Non-blocking sockets, an incremental frame decoder, a 64 KB bounded send queue, strict length checks, and no networking threads in the client.
 - **Room flow for real use.** Host a room, copy the code, join from a second client, survive denied moves, draw offers, claims, timeouts, resignations, rematches with color swap, chat, peer disconnects, and relay errors.
 - **Verification you can run offline.** 13,812 checks across 9 suites, including standard perft positions, clock/chat/move-hint codecs, and real loopback TCP tests for the relay and online session. No external network is required.
-- **Reproducible build.** A thin `Makefile` forwards to `nob.c`; raylib, fonts, and pieces are vendored. No CMake, package manager, or download step is needed to build.
-
-## Quick start
-
-Requirements:
-
-- **Windows x64** (the tested target; the socket layer has untested POSIX branches)
-- [**w64devkit**](https://github.com/skeeto/w64devkit) 2.x on `PATH` (tested with 2.12.1: GCC 16.2.0, GNU Make 4.4.1)
-
-```sh
-git clone https://github.com/YamSol/C-hess.git
-cd C-hess
-make test     # build and run all headless tests
-make run      # build the debug client and open it
-```
-
-Expected tail of `make test`:
-
-```text
-PASS test_relay_loopback
-PASS test_online_loopback
-13812 checks, 0 failures
-```
-
-`make run` opens the 1280×800 C-hess window at the Play hub: **Local table**, **Host a game**, and **Join with code**, with one inline-editable relay line beneath. Settings (theme, board theme, piece set, sound, coordinates, relay) are saved to `settings.cfg` next to the executable.
+- **Reproducible build.** A single `run.cmd` bootstraps the toolchain, builds, and runs; a thin `Makefile` forwards to `nob.c`; raylib, fonts, and pieces are vendored. No CMake or package manager is needed.
 
 ## Play online
 
@@ -69,39 +69,33 @@ One executable does everything. The C-hess window also carries the room relay: h
 
 **Two instances on one PC:**
 
-```sh
-make run    # instance 1 — Host a game → White, Random, or Black → Open room → Copy
-make run    # instance 2 — Join with code → paste the code → Join
+```powershell
+.\run.cmd    # window 1 — Host a game → White, Random, or Black → Open room → Copy
+.\run.cmd    # window 2 — Join with code → paste the code → Join
 ```
 
-The host instance's embedded relay binds `127.0.0.1:7777` only (no listening port on other interfaces, no firewall prompt) and is polled from its frame loop. If a relay is already listening on that address, a new instance simply uses it. Close the relay-carrying instance only after its table is finished. **Random** picks White or Black when the room is opened.
+The host window's embedded relay binds `127.0.0.1:7777` only (no listening port on other interfaces, no firewall prompt) and is polled from its frame loop. If a relay is already listening on that address, a new window simply uses it. Close the relay-carrying window only after its table is finished. **Random** picks White or Black when the room is opened.
 
-**Relay-only mode:** the same executable can run just the relay, with no window:
+**Relay-only mode** (same executable, no window). Build the optimized binary once with `.\run.cmd release`, then:
 
-```sh
-./build/release/chess.exe --relay                # 0.0.0.0:7777
-./build/release/chess.exe --relay --port 9000    # custom port
-make run ARGS="--relay --port 7777"              # via Make
+```powershell
+.\build\release\chess.exe --relay                # 0.0.0.0:7777
+.\build\release\chess.exe --relay --port 9000    # custom port
 ```
 
-**Across the internet:** run one instance as a relay on a reachable host and point both players at it with `CHESS_RELAY=host:port` before launching:
+**Across the internet:** run the relay-only command above on a reachable host, then point both players at it with `CHESS_RELAY=host:port` before launching:
 
-```sh
-# On the relay host (no window)
-./chess.exe --relay --port 7777
-```
-
-```sh
-# PowerShell client
-$env:CHESS_RELAY = "203.0.113.5:7777"; make run
+```powershell
+# PowerShell client (Windows)
+$env:CHESS_RELAY = "203.0.113.5:7777"; .\run.cmd
 ```
 
 ```sh
-# POSIX shell client
+# POSIX shell, if built there with w64devkit-like toolchain on PATH
 CHESS_RELAY=203.0.113.5:7777 make run
 ```
 
-Default relay address is `127.0.0.1:7777`. The client reads the relay address from `CHESS_RELAY`; `--port 0-65535` is used in relay mode (default `7777`).
+Default relay address is `127.0.0.1:7777`. The client reads the relay address from `CHESS_RELAY` (and also lets you edit it inline on the Play screen); `--port 0-65535` is used in relay mode (default `7777`).
 
 Flow at a glance:
 
@@ -139,13 +133,17 @@ The full message table and state machine are in [docs/architecture.md](docs/arch
 
 | Command | Result |
 |---|---|
-| `make` / `make build` | Debug client → `build/debug/chess.exe` |
+| `.\run.cmd` | **Recommended for Windows players.** Finds or bootstraps w64devkit, builds the debug client, and opens the game |
+| `.\run.cmd test` | Build and run all headless tests |
+| `.\run.cmd release` | Optimized client → `build/release/chess.exe` |
+| `.\run.cmd clean` | Delete `build/` |
+| `make` / `make build` | Debug client → `build/debug/chess.exe` (needs w64devkit on `PATH`) |
 | `make run` | Build debug and launch; extra `ARGS="..."` are forwarded (for example `ARGS="--relay --port 7777"`) |
 | `make release` | Optimized client → `build/release/chess.exe` |
 | `make test` | Build and run `build/tests/chess_tests.exe` |
 | `make clean` | Delete `build/` |
 
-Without Make:
+Without Make (with a compiler on `PATH`):
 
 ```sh
 cc -std=c11 -O2 -o nob nob.c
@@ -259,6 +257,7 @@ make test
 
 ```text
 .
+├── run.cmd                   # one-step Windows launcher (finds/bootstraps w64devkit, build, run/test)
 ├── Makefile                  # thin launcher; forwards to nob
 ├── nob.c / nob.h             # build script + vendored NoBuild header
 ├── src/
