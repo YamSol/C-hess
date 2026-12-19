@@ -209,6 +209,7 @@ static void open_host_modal(App *app)
     app->modal = APP_MODAL_HOST;
     app->host_stage = APP_HOST_SIDE;
     app->host_choice = CHESS_WHITE;
+    app->host_random = false;
     app->relay_editing = false;
     app->settings_open = false;
     app->chat_open = false;
@@ -699,6 +700,25 @@ static void append_relay_char(App *app, char c)
     app->relay_error[0] = '\0';
 }
 
+static void start_host_room(App *app)
+{
+    app_clear_notice(app);
+    app->host_stage = APP_HOST_CREATING;
+    app->system_line[0] = '\0';
+    ChessColor color = app->host_choice;
+    if (app->host_random) {
+        color = (rand() & 1) ? CHESS_BLACK : CHESS_WHITE;
+    }
+    ensure_local_relay(app);
+    if (!online_host(app->online, app->relay_host, app->relay_port, color)) {
+        const char *message = online_message(app->online);
+        copy_cstr(app->system_line, sizeof(app->system_line),
+                  message[0] ? message : "Couldn't open the room.");
+        online_reset(app->online);
+        app->host_stage = APP_HOST_ERROR;
+    }
+}
+
 static void submit_join(App *app)
 {
     if (app->join_len < APP_CODE_LEN) {
@@ -753,17 +773,7 @@ static void handle_keyboard_input(App *app, const UiInput *input)
 
     if (input->key_confirm) {
         if (app->modal == APP_MODAL_HOST && app->host_stage == APP_HOST_SIDE) {
-            /* handled through action path below is not possible; do it here */
-            app->host_stage = APP_HOST_CREATING;
-            ensure_local_relay(app);
-            app_clear_notice(app);
-            if (!online_host(app->online, app->relay_host, app->relay_port, app->host_choice)) {
-                const char *message = online_message(app->online);
-                copy_cstr(app->system_line, sizeof(app->system_line),
-                          message[0] ? message : "Couldn't open the room.");
-                app->host_stage = APP_HOST_ERROR;
-                online_reset(app->online);
-            }
+            start_host_room(app);
             return;
         }
         if (app->modal == APP_MODAL_JOIN && app->join_stage == APP_JOIN_ENTRY) {
@@ -913,8 +923,11 @@ static void handle_action(App *app, const UiAction *action)
 
     case UI_ACTION_HOST_SIDE:
         if (app->modal == APP_MODAL_HOST && app->host_stage == APP_HOST_SIDE) {
-            if (action->value == CHESS_WHITE || action->value == CHESS_BLACK) {
-                app->host_choice = (ChessColor)action->value;
+            if (action->value == 2) {
+                app->host_random = true;
+            } else if (action->value == 0 || action->value == 1) {
+                app->host_random = false;
+                app->host_choice = action->value == 0 ? CHESS_WHITE : CHESS_BLACK;
             }
         }
         break;
@@ -922,17 +935,7 @@ static void handle_action(App *app, const UiAction *action)
     case UI_ACTION_HOST_OPEN:
         if (app->modal == APP_MODAL_HOST &&
             (app->host_stage == APP_HOST_SIDE || app->host_stage == APP_HOST_ERROR)) {
-            app_clear_notice(app);
-            app->host_stage = APP_HOST_CREATING;
-            app->system_line[0] = '\0';
-            ensure_local_relay(app);
-            if (!online_host(app->online, app->relay_host, app->relay_port, app->host_choice)) {
-                const char *message = online_message(app->online);
-                copy_cstr(app->system_line, sizeof(app->system_line),
-                          message[0] ? message : "Couldn't open the room.");
-                online_reset(app->online);
-                app->host_stage = APP_HOST_ERROR;
-            }
+            start_host_room(app);
         }
         break;
 

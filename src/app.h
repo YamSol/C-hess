@@ -125,6 +125,7 @@ typedef struct {
     AppModal modal;
     AppHostStage host_stage;
     ChessColor host_choice;
+    bool host_random; /* when true, pick White/Black randomly as the room opens */
     float copy_feedback;
     AppJoinStage join_stage;
     char join_code[APP_CODE_CAP];

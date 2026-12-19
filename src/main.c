@@ -3,6 +3,8 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include <time.h>
+
 #include "raylib.h"
 
 #include "app.h"
@@ -109,6 +111,7 @@ int main(int argc, char **argv)
         return 2;
     }
 
+    srand((unsigned)time(NULL));
     SetConfigFlags(FLAG_WINDOW_HIGHDPI | FLAG_VSYNC_HINT);
     InitWindow(APP_WINDOW_WIDTH, APP_WINDOW_HEIGHT, "C-hess");
     if (!IsWindowReady()) {

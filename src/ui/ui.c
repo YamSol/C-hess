@@ -356,7 +356,7 @@ typedef struct {
     Rectangle primary;
     Rectangle secondary;
     bool has_secondary;
-    Rectangle side[2];
+    Rectangle side[3];
     Rectangle boxes[6];
     float title_y;
     float line_y;
@@ -417,9 +417,10 @@ static void modal_layout(const App *app, ModalLayout *out)
             out->line_y = out->title_y + 31.0f;
         } else {
             out->cards_y = y + 45.0f;
-            float side_w = (content_w - 10.0f) * 0.5f;
-            out->side[0] = (Rectangle){content_x, out->cards_y, side_w, 96.0f};
-            out->side[1] = (Rectangle){content_x + side_w + 10.0f, out->cards_y, side_w, 96.0f};
+            float side_w = (content_w - 16.0f) / 3.0f;
+            for (int i = 0; i < 3; ++i) {
+                out->side[i] = (Rectangle){content_x + (float)i * (side_w + 8.0f), out->cards_y, side_w, 96.0f};
+            }
             out->busy = app->host_stage == APP_HOST_CREATING;
             if (out->busy) out->has_secondary = true;
         }
@@ -555,10 +556,11 @@ static bool modal_hit_test(const App *app, float x, float y, UiAction *out)
             return true;
         }
         if (app->host_stage == APP_HOST_SIDE) {
-            for (int i = 0; i < 2; ++i) {
+            static const int side_values[3] = { 0, 2, 1 }; /* White, Random, Black */
+            for (int i = 0; i < 3; ++i) {
                 if (point_in(x, y, ml.side[i])) {
                     out->type = UI_ACTION_HOST_SIDE;
-                    out->value = i == 0 ? CHESS_WHITE : CHESS_BLACK;
+                    out->value = side_values[i];
                     return true;
                 }
             }
@@ -1724,17 +1726,28 @@ static void draw_modal(const UiAssets *assets, const App *app, const UiPalette *
         } else {
             draw_text(assets->sans_semibold, "Host a game", title_x, ml.title_y, 16.0f, pal->text);
             bool busy = app->host_stage == APP_HOST_CREATING;
-            static const char *const side_labels[2] = { "White", "Black" };
-            for (int i = 0; i < 2; ++i) {
+            static const char *const side_labels[3] = { "White", "Random", "Black" };
+            for (int i = 0; i < 3; ++i) {
                 Rectangle r = ml.side[i];
-                bool selected = (app->host_choice == (ChessColor)i);
+                bool selected;
+                if (i == 1) selected = app->host_random;
+                else selected = !app->host_random &&
+                                app->host_choice == ((i == 0) ? CHESS_WHITE : CHESS_BLACK);
                 bool hover = point_in(mouse.x, mouse.y, r) && !busy;
                 if (selected) panel_box(r.x, r.y, r.width, r.height, 5.0f, pal->raised, pal->selection);
                 else panel_box(r.x, r.y, r.width, r.height, 5.0f, hover ? pal->hover : pal->bg, pal->border);
-                Piece king = PIECE_MAKE((ChessColor)i, PIECE_KING);
-                draw_piece_texture(assets, app->piece_set, king, r.x + r.width * 0.5f - 20.0f, r.y + 14.0f, 40.0f,
-                                   busy ? 0.5f : 1.0f, WHITE);
-                draw_text_centered(assets->sans_medium, side_labels[i], r.x + r.width * 0.5f, r.y + 72.0f, 13.5f,
+                float alpha = busy ? 0.5f : 1.0f;
+                if (i == 1) {
+                    draw_piece_texture(assets, app->piece_set, PIECE_MAKE(CHESS_WHITE, PIECE_KING),
+                                       r.x + r.width * 0.5f - 24.0f, r.y + 20.0f, 26.0f, alpha, WHITE);
+                    draw_piece_texture(assets, app->piece_set, PIECE_MAKE(CHESS_BLACK, PIECE_KING),
+                                       r.x + r.width * 0.5f - 2.0f, r.y + 20.0f, 26.0f, alpha, WHITE);
+                } else {
+                    Piece king = PIECE_MAKE((i == 0) ? CHESS_WHITE : CHESS_BLACK, PIECE_KING);
+                    draw_piece_texture(assets, app->piece_set, king, r.x + r.width * 0.5f - 20.0f, r.y + 14.0f, 40.0f,
+                                       alpha, WHITE);
+                }
+                draw_text_centered(assets->sans_medium, side_labels[i], r.x + r.width * 0.5f, r.y + 74.0f, 13.5f,
                                    busy ? color_alpha(pal->text, 0.5f) : pal->text);
             }
             bool hover = point_in(mouse.x, mouse.y, ml.secondary) && !busy;
