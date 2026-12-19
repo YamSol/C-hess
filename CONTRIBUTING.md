@@ -31,7 +31,7 @@ Also do at least one manual smoke test of the client flow you changed. The manua
 ## Ground rules
 
 - **Rules live in `src/chess/`.** No raylib, socket headers, file I/O, or malloc there. The UI and network layers must never re-implement chess rules.
-- **Keep layers honest.** `protocol/` has no chess or socket dependency; `net/` is the only code including OS socket headers; `ui/` is the only code including raylib; the relay never parses game payloads beyond frame bounds.
+- **Keep layers honest.** `protocol/` has no chess or socket dependency; `net/` is the only code including OS socket headers; `ui/` is the only code including raylib (`main.c` uses raylib for the window/CLI and `OnlineSession` stays raylib-free); the relay never parses game payloads beyond frame bounds; app state is raylib-free and talks to the UI through `UiInput`/`UiAction`.
 - **No attribution noise.** Do not add tool, agent, or AI names as authors, co-authors, commit trailers, or generated-by lines in commits, PRs, issues, docs, or assets. Commit under your own name.
 - **Small, atomic commits.** One logical change per commit, imperative summary, and a body explaining the *why* when it is not obvious. Keep the tree buildable at each commit.
 - **Don't drive-by redesign.** The visual direction is set in [docs/design.md](docs/design.md) and produced through OpenDesign. Bug fixes and mechanical cleanups are welcome; a new palette, layout language, or icon style needs an issue and an approved reference prototype.
@@ -43,7 +43,7 @@ Also do at least one manual smoke test of the client flow you changed. The manua
 - **Language:** C11, no compiler extensions. Strict flags are always on (`-Wall -Wextra -Wpedantic -Wshadow -Wconversion -Wstrict-prototypes -Wmissing-prototypes`). First-party code builds warning-free; do not silence warnings with pragmas unless unavoidable and explained.
 - **Formatting:** 4 spaces, no tabs, braces on the same line for functions in existing files, `/* ... */` for short trailing comments in interfaces. Match the surrounding file before introducing a new pattern. Names are `snake_case`; public names carry their module prefix (`position_`, `movegen_`, `game_`, `protocol_`, `net_`, `conn_`, `online_`, `app_`, `ui_`).
 - **Types:** `<stdint.h>` fixed-width types for wire/state data; `bool` for success/conditions; enums for closed sets. Avoid `int` in structs and binary layouts.
-- **Memory:** core structs are caller-owned and fixed-capacity; no hidden allocations. If a module must allocate, provide one `create`/`destroy` pair and document the size. `Conn` (~74 KB), `Game` (~330 KB), `App` (~340 KB), `OnlineSession` (~460 KB), and `Relay` (~5 MB) must not live on small stacks.
+- **Memory:** core structs are caller-owned and fixed-capacity; no hidden allocations. If a module must allocate, provide one `create`/`destroy` pair and document the size. `Conn` (~74 KB), `Game` (~330 KB), `App` (~350 KB), `OnlineSession` (~1 MB with guest history), `Relay` (~5 MB), and `Ui` assets must not live on small stacks.
 - **Errors:** validate at API boundaries and return `false`/error enums without mutating on failure. Internal invariants use `assert()`. Wire decoders check lengths, trailing bytes, enum ranges, and indices.
 - **Strings:** no unbounded `strcpy`/`sprintf`; use bounded copies and `snprintf` with checked results where relevant. Protocol fields are length-prefixed and not NUL-terminated on the wire.
 - **Macros:** macros are welcome for constants, capacity limits, small pure accessors, and flag masks. Do not hide control flow or side effects in macros.
@@ -69,11 +69,11 @@ Also do at least one manual smoke test of the client flow you changed. The manua
 
 ### Add or change UI behavior
 
-1. Keep the design direction from [docs/design.md](docs/design.md). No ad-hoc theme or layout language.
-2. `UiInput` in `ui.h` is the only input source for `app.c`; add neutral fields there (`key_*`, mouse, typed text) rather than calling raylib from `app.c`.
-3. Draw and hit-test must share the same layout helpers or button-list builders. A new clickable control needs a `UiAction` (with an optional value/square) returned by `ui_hit_test` and a case in `app.c`.
-4. Table behavior must go through `app_table_*` / `online_*` APIs; never read or mutate `local_game` from `ui.c`.
-5. Update the manual smoke checklist in [docs/testing.md](docs/testing.md) and test both a 1280×800 window and the affected local/online states.
+1. Keep the design direction from [docs/design.md](docs/design.md) and [design/DESIGN_SPEC.md](design/DESIGN_SPEC.md) (`src/ui/theme.c` owns palettes and the 18 board-theme token rows). No ad-hoc theme or layout language.
+2. `UiInput` in `ui.h` is the only input source for `app.c`; add neutral fields there (mouse pressed/down/released, right-button, keys, typed text, paste) rather than calling raylib from `app.c`. Clipboard access goes through `ui_clipboard_set/get`.
+3. Draw and hit-test must share the same layout helpers or button/control list builders (`home_action_rect`, `table_controls`, `footer_layout`, `result_layout`, `modal_layout`, settings/chat rects, `move_cell_rect`). A new clickable control needs a `UiAction` returned by `ui_hit_test` and a case in `app.c`.
+4. Table behavior must go through `app_table_*` / `online_*` APIs; never read or mutate `local_game` from `ui.c`. New persistent preferences go through `src/settings.c` and `App` fields; never write settings from `ui.c`.
+5. Online protocol/session additions need codec tests in `tests/test_protocol.c` (and relay/online loopback scenarios as applicable). Update `docs/architecture.md`, `README.md`, and the manual checklist in [docs/testing.md](docs/testing.md); test both a 1280×800 window and the affected local/online states.
 
 ### Change the build
 

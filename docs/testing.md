@@ -19,7 +19,7 @@ build/tests/chess_tests.exe   # run the existing binary directly
 - `src/relay/relay.c`;
 - `src/online.c`.
 
-It does **not** link raylib, `src/main.c`, `src/app.c`, or `src/ui/`. Tests use the `PROFILE_TEST` flags (`-O2 -g3 -DCHESS_DEBUG`): optimized for perft speed while keeping `assert()` active. Link libraries: `ws2_32` and `bcrypt` on Windows.
+It does **not** link raylib, `src/main.c`, `src/app.c`, `src/settings.c`, or `src/ui/`. Tests use the `PROFILE_TEST` flags (`-O2 -g3 -DCHESS_DEBUG`): optimized for perft speed while keeping `assert()` active. Link libraries: `ws2_32` and `bcrypt` on Windows.
 
 Latest local result on Windows x64 (w64devkit 2.12.1, GCC 16.2.0):
 
@@ -34,7 +34,7 @@ PASS test_game
 PASS test_protocol
 PASS test_relay_loopback
 PASS test_online_loopback
-13733 checks, 0 failures
+13812 checks, 0 failures
 ```
 
 Elapsed: about 6 seconds including compilation and staging. The count grows whenever tests are added; trust the number printed by the current run over this snapshot.
@@ -104,6 +104,8 @@ This catches stale castling rights, clocks, en passant squares, captured pieces,
 
 ### `test_game` — `tests/test_game.c`
 
+Covers fool's mate, stalemate/insufficient material, 50/75-move rules, threefold/fivefold, castling rights, en passant, promotion, resignation, agreement, and `game_timeout` (result, `GAME_END_TIMEOUT`, reason text, refusal once ended).
+
 Uses one static `Game` reinitialized per scenario (avoids placing ~330 KB on the stack):
 
 - **Fool's mate:** `f3 e5 g4 Qh4#`; count, result, reason, text accessors, check, zero legal moves; further play/resign/agree refused; SAN for every ply; undo from mate restores ongoing state and allows replaying the mate.
@@ -122,10 +124,11 @@ Uses one static `Game` reinitialized per scenario (avoids placing ~330 KB on the
 - Move request: 7-byte payload round trip; truncation rejected; promo values 1, 6, 128, and out-of-range squares rejected; mutating a valid payload to an invalid promo is rejected.
 - Move rejection: round trip; unknown reason rejected.
 - Session codecs: room-code alphabet validation (lowercase, `I`, `O`, `0`, `1`, wrong lengths, NULL rejected); `JOIN_ROOM`, `ROOM_CREATED`, `JOINED` (both roles; bad roles refused), `ERROR` with text mapping; response payload restricted to draw/rematch kinds; booleans only 0/1.
+- Clock, chat, and move-hint codecs: `CLOCK_UPDATE` round-trip (remaining ms, running 0/1/2), invalid running value / over-range time / truncated payload rejected; `CHAT` quick id round-trip + mapped text, invalid id, empty text and unterminated 161-byte text rejected, text round-trip + truncation; `MOVE_HINT` round-trip, out-of-range square and wrong length rejected.
 
 ### `test_relay_loopback` — `tests/test_relay.c`
 
-First checks the relay-address helpers: `relay_host_is_loopback` accepts `127.0.0.0/8`, `localhost` (any case), and `::1` while rejecting LAN addresses and malformed input; `relay_parse_port` accepts strict decimals in `1..65535` and rejects `0`, overflow, and trailing characters. Then it runs an in-process `Relay` on port 0 (ephemeral), verifies a second `relay_create` on the same port fails (the listener is exclusive), and connects real clients over `127.0.0.1` using `Conn`s. Pump loops alternate `relay_poll`, `conn_flush`, and small waits, with a bounded iteration count (4,000) so failures time out rather than hang forever. Covered sequence:
+First checks the relay-address helpers: `relay_host_is_loopback` accepts `127.0.0.0/8`, `localhost` (any case), and `::1` while rejecting LAN addresses and malformed input; `relay_parse_port` accepts strict decimals in `1..65535` and rejects `0`, overflow, and trailing characters. Then it runs an in-process `Relay` on port 0 (ephemeral), verifies a second `relay_create` on the same port fails (the listener is exclusive), checks `relay_create_local(0)` starts a loopback-only relay, and connects real clients over `127.0.0.1` using `Conn`s. Pump loops alternate `relay_poll`, `conn_flush`, and small waits, with a bounded iteration count (4,000) so failures time out rather than hang forever. Covered sequence:
 
 1. Connect host, guest, extra; send `HELLO` on each.
 2. Host `CREATE_ROOM` → `ROOM_CREATED` with a valid code.
@@ -146,19 +149,23 @@ Exercises two complete `OnlineSession`s through an in-process relay (real loopba
 2. Color/orientation logic: host local color Black, guest White; local-can-move flags match turn.
 3. Illegal local moves are refused before sending; legal `e2e4` sets guest `move_pending`; after pumping, both have ply 1, guest pending clears, host can move, guest cannot; SAN `e4` on both; counts and first-ply accessors agree.
 4. Host `e7e5` reaches ply 2; host cannot play again out of turn.
-5. Draw flow: guest offers, host sees `draw_offered_to_local`, declines; guest's pending clears with `Draw offer declined.` notice; host offers, guest accepts; both reach draw/`GAME_END_AGREEMENT`; SAN history retained; second draw response refused.
-6. Rematch: host requests, guest accepts; both reset to ply 0, ongoing, host color swaps to White, host can move and guest cannot, SAN counts reset.
-7. Host `e2e4`; guest resigns; both reach White wins/`GAME_END_RESIGNATION`; guest awaiting flag clears.
-8. Guest requests rematch, host accepts; colors swap back to Black host; guest can move.
-9. Knight-shuffle sequence of 8 plies (guest/host alternating) reaches threefold claimable on both; host claim is refused (not host's turn); guest claims, awaits snapshot, both reach draw/`GAME_END_THREEFOLD_REPETITION_CLAIM` with 8 SAN entries on each side.
-10. Destroying the host makes the guest fail with a message containing `Opponent left`; its position accessor returns `NULL`.
+5. Clocks: both sides report an active clock, White running, remaining values in (55000, 60000] for White and exactly 60000 for Black; guest receives the host clock.
+6. Chat: quick `GG` from guest reaches host as non-local `Good game!` and is kept locally; host sends `"  nice   opening \\n "` which arrives as `nice opening`; whitespace-only text and out-of-range quick ids are refused.
+7. History/hints: host and guest can read positions at plies 0, 1, 2; guest lacks ply 3; `online_last_move` and `online_move_at` report `e7e5` and `e2e4` from move hints on both sides.
+8. Draw flow: guest offers, host sees `draw_offered_to_local`, declines; guest's pending clears with `Draw offer declined.` notice; host offers, guest accepts; both reach draw/`GAME_END_AGREEMENT`; SAN history retained; second draw response refused.
+9. Rematch: host requests, guest accepts; both reset to ply 0, ongoing, host color swaps to White, host can move and guest cannot, SAN counts reset.
+10. Host `e2e4`; guest resigns; both reach White wins/`GAME_END_RESIGNATION`; guest awaiting flag clears.
+11. Guest requests rematch, host accepts; colors swap back to Black host; guest can move.
+12. Knight-shuffle sequence of 8 plies (guest/host alternating) reaches threefold claimable on both; host claim is refused (not host's turn); guest claims, awaits snapshot, both reach draw/`GAME_END_THREEFOLD_REPETITION_CLAIM` with 8 SAN entries on each side.
+13. Destroying the host makes the guest fail with a message containing `Opponent left`; its position accessor returns `NULL`.
 
 The `WAIT_UNTIL` macro inside this file runs up to 20,000 pump steps per condition (no sleep) and prints a timeout line with the source line and condition if it never holds.
 
 ## What is not covered
 
-- **UI:** no automated tests for raylib drawing, hit-testing coordinates, keyboard handling, promotion overlays, or visual layout. Those were smoke-tested manually during wiring (see the checklist below).
-- **Embedded relay and `--relay` mode:** tests cover the relay logic in-process and the address helpers. The app wiring that starts the embedded relay when hosting on loopback, and the `--relay` CLI mode, are smoke-tested manually (see the checklist below).
+- **UI:** no automated tests for raylib drawing, hit-testing coordinates, keyboard handling, drag-and-drop, annotations, settings, promotion overlay, or visual layout. Those were smoke-tested manually (see the checklist below and `docs/screenshots/`).
+- **Embedded relay and `--relay` mode:** tests cover the relay logic in-process, loopback binding, and the address helpers. The app wiring that starts the embedded relay when hosting on loopback, and the `--relay` CLI mode, are smoke-tested manually (see the checklist below).
+- **Online timeout:** `game_timeout` and the timeout result reason are unit-tested; a full 60-second wall-clock flag fall is smoke-tested only in manual play (no injected clock).
 - **Timers/expiry:** the 10-minute unfilled-room expiry and 15-second pre-`HELLO` timeout are code-reviewed but not deterministically tested (they use wall-clock helpers, not injected time).
 - **Fuzzing/soak:** no fuzz harness for frame decoders or long-running connection soak; decoders are bounded and unit-tested against malformed inputs.
 - **Sanitizers:** no ASan/UBSan build profile is wired into `nob` yet. If you add one, use a GCC/Clang toolchain with working sanitizer runtime for the host.
@@ -180,20 +187,24 @@ Relay-only mode uses the same binary:
 ```
 
 - [ ] Relay-only mode prints `c-hess relay listening on 0.0.0.0:7777`; a second relay on the same port refuses to start with an "already in use" message; `--help` lists the flags.
-- [ ] Host: Menu → Host a game → select White or Black → Open room → embedded relay starts on `127.0.0.1:7777` with no extra process; six-character code appears, Cancel room/Back enabled. If a relay is already listening on that port, the host reuses it instead of failing.
-- [ ] Second instance on the same PC joins the host's code and reaches the table.
-- [ ] Guest: Menu → Join a game → wrong code → error notice appears and editing works again; correct code → table opens.
-- [ ] Wrong-code join error text is readable; `Back` returns to the menu; host can cancel a waiting room and reopen.
-- [ ] Board orientation: each side sees its own color at the bottom by default; **Flip board** mirrors ranks/files.
-- [ ] Host and guest can each select a piece, see target dots/capture rings, move via two clicks; illegal clicks do nothing.
-- [ ] Promotion from the seventh rank opens the four-piece overlay; choosing a piece completes the move; Esc cancels.
-- [ ] Move sheet updates for both sides with correct SAN and last-move styling; latest 10 move numbers stay visible as the game grows.
-- [ ] Draw: guest offers → host sees Accept/Decline; decline sends a notice back; host offers → guest accepts → both show “A draw.” and rematch actions.
-- [ ] Resign requires two clicks; both sides show the winner.
-- [ ] Rematch: request from either side; accepting starts a new game with swapped colors and an empty move sheet.
-- [ ] Leave table during a live game requires two clicks; the remaining player sees the “Opponent left the table.” overlay with Return to menu.
-- [ ] Local table: New game, Undo move, Claim draw (when shown), Flip board, Leave confirmation; `game_init` reset works after a finished game.
-- [ ] Closing the host instance (the embedded relay owner) while connected produces the failure overlay on the guest.
+- [ ] Host: Home → Host a game → three side cards White/Random/Black → Open room → embedded relay starts on `127.0.0.1:7777` with no extra process and no firewall prompt; Room dialog shows a six-character code with Cancel/Copy. Random picks a side on opening and the guest gets the opposite side.
+- [ ] Copy in the Room dialog writes the code to the clipboard, shows check + `Copied`, and toasts `Code copied.` Cancel closes and toasts `Room closed.`.
+- [ ] Second instance: Join with code → paste six characters (boxes fill) → Join → both tables open; room tag `CODE` appears beside the brand, toast says `Joined CODE.`.
+- [ ] Join errors: `FULL42`, `GONE99`, or a missing code show short error lines with Cancel/Try again; a wrong six-character code shows `Room not found.`.
+- [ ] Clocks: both sides show 01:00 at start; White's clock ticks, active side has the lime top accent; under 00:10 turns red with tenths; resets to 01:00 on rematch. Local tables show `∞`.
+- [ ] Board orientation: each side sees their own color at the bottom; flip control mirrors board/clocks/names; guest's last-move highlight matches the host after each move.
+- [ ] Moves: click-select then target, and drag-and-drop; legal dots/capture rings appear; illegal targets do nothing; check shows red radial + `!` badge; start hint reads `You are White · Your move` / `You are Black · Opponent's move`.
+- [ ] Promotion from the seventh rank opens the top/bottom 70×280 column; choosing Q/N/R/B completes the move (`a8=Q` SAN); Esc or clicking elsewhere cancels.
+- [ ] Right-click toggles green circles, right-drag draws arrows; left board press clears annotations; annotations work in preview and game over.
+- [ ] Move list: SAN updates on both sides; current cell highlighted; clicking move cells or first/prev/next/last shows preview bar `n / live` + `Return to live`, blocks board input/draw/resign, and keeps live clocks running.
+- [ ] Chat (online): top-bar chat icon opens the 300×360 popover; quick `GG` and free text reach the other side; Enter sends, X/Esc closes; hidden in local tables.
+- [ ] Draw: local `½` immediately agrees a draw; online `½` sends `Draw offered…`, receiver gets Draw offered + Decline/Accept; `Claim draw` appears on a claimable position and ends with `Threefold repetition`/`Fifty-move rule`.
+- [ ] Resign: flag opens `Resign?` confirm (Cancel/Resign); both sides show score + `<Side> resigned` + Rematch/Leave.
+- [ ] Rematch: request from either side → sender sees spinner on Rematch, receiver gets Decline/Accept → accepting starts a fresh 60s game with swapped colors, cleared chat/annotations.
+- [ ] Brand click during an active game opens `Leave table?`; confirming returns to the hub. Kills/leaves: closing the other app shows `Opponent left` / `The opponent disconnected.` with Leave; closing the host instance shows `Connection lost` on the guest.
+- [ ] Local table: takeback icon, draw/resign icons, Leave modal; brand click with moves confirms; Rematch restarts fresh.
+- [ ] Settings gear: theme Dark/Light, 18 swatches, Papercut/Classic previews, Sound and Coordinates switches all apply immediately; coordinates default off; closing/reopening the app keeps choices (`settings.cfg`).
+- [ ] Sound: synthesized cues play on move/capture/check/end/notify when Sound is on; app still runs when audio device is missing.
 - [ ] With `CHESS_RELAY` pointing at a headless `--relay` instance, two player instances still connect and play normally.
 - [ ] Window resize is not supported (fixed 1280×800); UI stays crisp at 100% Windows scaling.
 

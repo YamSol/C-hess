@@ -41,7 +41,7 @@ Open the **Demo state** dropdown to jump directly to any of the 36 states used f
 | Theme/board/piece/sound/coordinates changes and UI state transitions | “Rematch” restarts a scripted game with swapped colors |
 | Settings persistence via `localStorage` (`chess.settings.v2`) when available | Chat is local-only; no chat message exists in the C protocol yet |
 
-The prototype uses **Papercut** and **Classic** as two finish-level variants of the same vector piece geometry. The raylib port needs a genuinely distinct, compatibly licensed second piece set.
+The prototype uses **Papercut** and **Classic** as two finish-level variants of the same vector piece geometry. The shipped C client keeps Papercut and implements Classic with the distinct, Apache-2.0 **Chessnut** set by Alexis Luengas; it also adds a **Random** host-side option (White/Random/Black) requested after the prototype review.
 
 Default relay in the prototype is `127.0.0.1:4747` (placeholder). The C client defaults to `127.0.0.1:7777` and reads `CHESS_RELAY`; hosting on a loopback relay starts an embedded relay inside the client executable.
 

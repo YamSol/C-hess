@@ -4,11 +4,11 @@
 
 C11 · raylib 6.2 · [nob.h](https://github.com/tsoding/nob.h) v3.11.0 · Windows x64
 
-> **Project status: active development.** The rules engine, protocol, relay, and host/guest session are implemented and covered by headless tests. Local and online play are wired into the raylib client. The visual layer is being redesigned around a proven Lichess-style desktop table — the earlier "Match Sheet" direction has been retired. The approved-for-review design prototype now lives in [`design/`](design/README.md). See [Status](#status) and [Design direction](#design-direction).
+> **Project status: active development.** The rules engine, protocol, embedded relay, and host/guest session are implemented and covered by headless tests. The raylib client now implements the simplified Lichess-style redesign: a centered Play hub, two-column game table with clocks and chat, dark/light themes, 18 board themes, two piece sets, annotations, drag-and-drop, history preview, and persistent settings. The OpenDesign prototype remains in [`design/`](design/README.md) as the design reference. See [Status](#status) and [Design direction](#design-direction).
 
-![C-hess redesign prototype — active game table](design/screenshots/game.png)
+![C-hess — online game table](docs/screenshots/game.png)
 
-*Design target: the OpenDesign Lichess-style prototype in [`design/`](design/README.md). The raylib port is in progress; this is not yet a screenshot of the shipping C client.*
+*The C11 + raylib client: online table after 1.e4 e5, with clocks, move list, and quiet icon controls.*
 
 ## Contents
 
@@ -31,11 +31,12 @@ C11 · raylib 6.2 · [nob.h](https://github.com/tsoding/nob.h) v3.11.0 · Window
 
 - **Complete rules in pure C11.** Legal move generation, castling through check, en passant, promotions, checkmate, stalemate, FIDE draw rules, SAN, FEN, and Zobrist hashing. The rules core uses no raylib, no networking headers, and no hidden allocations.
 - **One executable for every role.** The same C-hess binary is the desktop client, hosts the room relay in-process when hosting on loopback, or runs relay-only with `--relay`. Two instances on one PC play through `127.0.0.1` with no setup.
-- **Host-authoritative online play.** The host validates every move against its own `Game`; the guest mirrors snapshots. A small TCP relay pairs players by six-character room code and never parses chess payloads.
-- **Local hot-seat as a first-class mode.** The same engine and table drive a two-player local game with undo.
+- **Host-authoritative online play.** The host validates every move against its own `Game`, owns the 60-second clock, and broadcasts snapshots, clock updates, and move hints; the guest mirrors them. A small TCP relay pairs players by six-character room code and never parses chess payloads. Choose **White**, **Random**, or **Black** when opening a room.
+- **Local hot-seat as a first-class mode.** The same engine and table drive an untimed two-player local game with takeback, draw claim, and annotations.
+- **Lichess-style desktop UI in raylib.** 1280×800 stage, dark/light themes, 18 board themes, Papercut and Classic piece sets, large clocks with low-time red and tenths, move list with history preview/Return to live, drag-and-drop and click moves, promotion column, right-click arrows/circles, chat popover with quick messages, settings flyout, short system dialogs, and synthesized sounds.
 - **Bounded, testable networking.** Non-blocking sockets, an incremental frame decoder, a 64 KB bounded send queue, strict length checks, and no networking threads in the client.
-- **Room flow for real use.** Host a room, copy the code, join from a second client, survive denied moves, draw offers, claims, resignations, rematches with color swap, peer disconnects, and relay errors.
-- **Verification you can run offline.** 13,733 checks across 9 suites, including standard perft positions and real loopback TCP tests for the relay and online session. No external network is required.
+- **Room flow for real use.** Host a room, copy the code, join from a second client, survive denied moves, draw offers, claims, timeouts, resignations, rematches with color swap, chat, peer disconnects, and relay errors.
+- **Verification you can run offline.** 13,812 checks across 9 suites, including standard perft positions, clock/chat/move-hint codecs, and real loopback TCP tests for the relay and online session. No external network is required.
 - **Reproducible build.** A thin `Makefile` forwards to `nob.c`; raylib, fonts, and pieces are vendored. No CMake, package manager, or download step is needed to build.
 
 ## Quick start
@@ -57,10 +58,10 @@ Expected tail of `make test`:
 ```text
 PASS test_relay_loopback
 PASS test_online_loopback
-13733 checks, 0 failures
+13812 checks, 0 failures
 ```
 
-`make run` opens a 1280×800 raylib window. The menu currently uses the retired Match Sheet shell while the replacement table is being ported; the playable local/online table lives behind **Local table**, **Host a game**, and **Join a game**.
+`make run` opens the 1280×800 C-hess window at the Play hub: **Local table**, **Host a game**, and **Join with code**, with one inline-editable relay line beneath. Settings (theme, board theme, piece set, sound, coordinates, relay) are saved to `settings.cfg` next to the executable.
 
 ## Play online
 
@@ -69,11 +70,11 @@ One executable does everything. The C-hess window also carries the room relay: h
 **Two instances on one PC:**
 
 ```sh
-make run    # instance 1 — Host a game → pick White or Black → Open room → note the code
-make run    # instance 2 — Join a game → type the code → Take a seat
+make run    # instance 1 — Host a game → White, Random, or Black → Open room → Copy
+make run    # instance 2 — Join with code → paste the code → Join
 ```
 
-The host instance's embedded relay accepts the guest on `127.0.0.1:7777`; the host can also run other things while the window is open because the relay is polled from its frame loop. If a relay is already listening on that address, a new instance simply uses it. Close the relay-carrying instance only after its table is finished.
+The host instance's embedded relay binds `127.0.0.1:7777` only (no listening port on other interfaces, no firewall prompt) and is polled from its frame loop. If a relay is already listening on that address, a new instance simply uses it. Close the relay-carrying instance only after its table is finished. **Random** picks White or Black when the room is opened.
 
 **Relay-only mode:** the same executable can run just the relay, with no window:
 
@@ -116,18 +117,21 @@ The full message table and state machine are in [docs/architecture.md](docs/arch
 
 | Context | Input | Action |
 |---|---|---|
-| Menu | `↑`/`W`, `↓`/`S`, `Enter`, mouse | Move selection and activate |
-| Menu / lobbies | `Esc` | Back / quit |
-| Join lobby | Letter and digit keys, `Backspace`, `Enter` | Enter the 6-character code, delete, submit |
-| Table | Click a piece, then a destination square | Select and move; click the selected square again to deselect |
-| Promotion | Click a piece, or `Esc` | Choose queen, rook, bishop, or knight; cancel |
-| Table | `Esc` | Cancel selection / promotion / pending confirmation |
-| Local table | **New game**, **Undo move**, **Flip board**, **Leave table** | Local controls; **Claim draw** appears when a draw is claimable |
-| Online table | **Offer draw**, **Accept/Decline draw**, **Claim draw**, **Resign**, **Flip board**, **Leave table** | Contextual action grid |
-| Online game over | **Request rematch**, **Accept/Decline rematch**, **Leave table** | Rematch swaps colors and resets the sheet |
-| Destructive actions | Click **Leave table** or **Resign** twice | Second click confirms; the prompt expires after a few seconds |
-
-Drag-and-drop, keyboard move-history browsing, board annotations, clocks, chat, and board/piece customization are part of the redesign, not current controls.
+| Hub | Click | **Local table**, **Host a game**, **Join with code**, settings gear, relay pencil (inline edit: Enter/Save, Esc/Cancel) |
+| Host dialog | Click a side card, `Enter`/Open room, `Esc` | Choose **White**, **Random**, or **Black**; open a room; cancel |
+| Room dialog | Copy / Cancel | Copy the 6-character code (`Copied` feedback + toast) or close the room |
+| Join dialog | Type/paste code, `Backspace`, `Enter`, `Esc` | Enter the six-box code, submit, cancel, or Try again after an error |
+| Board | Click a piece, then a destination | Select and move; click a selected piece again to deselect |
+| Board | Drag a piece and drop on a legal target | Drag-and-drop move; release on origin keeps selection |
+| Board | Right-click a square / right-drag between squares | Toggle a green circle / draw a green arrow; left press on the board clears annotations |
+| Promotion | Click a piece in the column, `Esc` or click elsewhere | Choose queen, knight, rook, or bishop; cancel |
+| Move panel | Flip, first, prev, next, last, draw (`½`), resign (flag) | Flip the board; browse history preview (click move cells too); offer/agree draw; open Resign confirm. Local tables add takeback (undo). |
+| History preview | Click a nav icon or move cell; **Return to live** | Inspect an earlier position without changing the live game; board input and draw/resign/takeback are disabled while browsing |
+| Chat (online) | Top-bar chat icon; quick `GG/WP/TY/GTG/BYE` or type + Enter | Open the 300×360 chat popover; send quick or free text (≤160 chars) |
+| Settings (gear) | Theme, board swatch, piece set, Sound, Coordinates | Apply immediately and persist to `settings.cfg`; `Esc` or the close/back control closes the flyout |
+| Game over | **Rematch**, **Leave**, or Decline/Accept incoming rematch | Online rematch swaps colors and resets clocks/chat; local rematch resets the local board; Leave returns to the hub |
+| Anywhere | `Esc` | Close dialog/flyout/popover, cancel promotion, or clear selection (never closes the window) |
+| Window | Close button | Quit; the embedded relay stops if this instance owned it |
 
 ## Build system
 
@@ -185,11 +189,12 @@ flowchart LR
 ```
 
 - **`src/chess/`** — pure rules. 0x88 board, one-byte piece encoding `(color << 3) | type`, `Move { from, to, promo }` with derived capture/castling/en-passant semantics, snapshot-based `Game`, incremental Zobrist hashing, FEN, SAN, and FIDE draw status. No raylib, no malloc, no I/O.
-- **`src/protocol/`** — 8-byte header (`CH`, version, kind, big-endian payload length ≤ 2048), incremental parser, typed encoders/decoders for room and game messages.
-- **`src/net/`** — Winsock2 non-blocking TCP and `Conn`: an incremental frame reader plus a bounded 64 KB outgoing queue. A slow peer is disconnected instead of growing memory.
-- **`src/relay/`** — room relay shared by both roles, compiled into the same executable. Hosting through a loopback relay address starts it in-process when no relay is already listening there; the app polls it each frame. The same binary runs it headless with `--relay [--port N]`. It validates `HELLO`-first ordering, creates rooms with OS-random codes, pairs a host with one guest, forwards game frames opaquely, expires unfilled rooms after 10 minutes, and notifies the survivor on peer leave.
-- **`src/online.c`** — client session state machine. Host owns the authoritative `Game` and emits snapshots after every accepted change; guest mirrors snapshots, keeps an incremental SAN sheet, and gates input while a move request is pending.
-- **`src/app.c` + `src/ui/`** — screens (`MENU → HOST_LOBBY / JOIN_LOBBY → TABLE`), embedded relay lifecycle for hosting, local vs online table adapters, click selection, promotion overlay, confirmations, and raylib rendering. The UI never decides chess rules.
+- **`src/protocol/`** — 8-byte header (`CH`, version, kind, big-endian payload length ≤ 2048), incremental parser, typed encoders/decoders for room, game, clock, chat, and move-hint messages.
+- **`src/net/`** — Winsock2 non-blocking TCP and `Conn`: an incremental frame reader plus a bounded 64 KB outgoing queue. A slow peer is disconnected instead of growing memory. Listeners on Windows use `SO_EXCLUSIVEADDRUSE`; `net_tcp_listen_at` binds a specific IPv4 address for the embedded loopback-only relay.
+- **`src/relay/`** — room relay shared by both roles, compiled into the same executable. Hosting through a loopback relay address starts it in-process on `127.0.0.1` when no relay is already listening; the app polls it each frame. The same binary runs it headless on all interfaces with `--relay [--port N]`. It validates `HELLO`-first ordering, creates rooms with OS-random codes, pairs a host with one guest, forwards game frames opaquely, expires unfilled rooms after 10 minutes, and notifies the survivor on peer leave.
+- **`src/online.c`** — client session state machine. Host owns the authoritative `Game` and 60s+0 clock, emits snapshots, move hints, and clock updates after every change, resolves timeout/resign/draw/rematch/chat; guest mirrors snapshots, keeps SAN and per-ply position history for preview, and gates input while a move request is pending.
+- **`src/app.c` + `src/settings.c`** — app state (`HOME` / `TABLE` plus host, room, join, resign, leave, and system modals; settings flyout; chat popover), embedded relay lifecycle, local vs online table adapters, board interaction (click, drag-and-drop, promotion, annotations), history preview, chat draft, toasts, sound cues, and persistent `settings.cfg`.
+- **`src/ui/`** — `ui.c` (layout, hit testing, screens, modals, settings, chat, toast), `theme.c` (dark/light palettes and 18 board-theme token rows), `icons.c` (vector glyphs), `assets.c` (IBM Plex Sans/Mono TTF fonts, both piece sets, synthesized sounds). The UI never decides chess rules.
 - **Trust model:** casual play. The host can cheat because it owns the game; there are no accounts, ratings, wagers, TLS, or anti-cheat. See [Limitations and non-goals](#limitations-and-non-goals).
 
 Deep dive: [docs/architecture.md](docs/architecture.md). Test matrix: [docs/testing.md](docs/testing.md).
@@ -199,13 +204,13 @@ Deep dive: [docs/architecture.md](docs/architecture.md). Test matrix: [docs/test
 | Area | State |
 |---|---|
 | Rules core (`src/chess`) | **Done.** Full legal movegen, FEN, SAN, game results, claimable/automatic draws, perft suite |
-| Protocol (`src/protocol`) | **Done.** All current session and game messages encoded/decoded with strict bounds |
-| Transport + framing (`src/net`) | **Done.** Non-blocking Winsock2 TCP, framed `Conn`, bounded queues |
-| Relay (`src/relay`) | **Done.** Embedded in the player executable for loopback hosting, or headless via `--relay`; room creation/join, opaque forwarding, peer-left, errors, expiry; 64 clients / 64 rooms |
-| Online client session (`src/online`) | **Done.** Host/guest flows, move validation, draw/claim/resign/rematch, disconnect handling, loopback tests |
-| raylib client (`src/app`, `src/ui`) | **Playable, provisional look.** Local and online tables work; visual layer is awaiting the Lichess-style redesign port |
-| Design prototype (`design/`) | **Simplified pass delivered, in review.** OpenDesign prototype with 36 states, `DESIGN_SPEC.md`, and screenshots; not yet ported |
-| Clocks, chat, annotations, drag-and-drop, themes, piece-set picker | **Not yet implemented in C** — specified in `design/DESIGN_SPEC.md` §8 |
+| Protocol (`src/protocol`) | **Done.** Session, snapshot, move, draw/rematch, clock update, chat, and move-hint messages encoded/decoded with strict bounds |
+| Transport + framing (`src/net`) | **Done.** Non-blocking Winsock2 TCP, exclusive listeners, framed `Conn`, bounded queues |
+| Relay (`src/relay`) | **Done.** Embedded in the player executable for loopback hosting (`127.0.0.1`), or headless on all interfaces via `--relay`; room creation/join, opaque forwarding, peer-left, errors, expiry; 64 clients / 64 rooms |
+| Online client session (`src/online`) | **Done.** Host/guest flows, move validation, 60s clock + timeout, chat log, move hints, guest history snapshots, draw/claim/resign/rematch, disconnect handling, loopback tests |
+| raylib client (`src/app`, `src/ui`) | **Implemented.** Simplified Lichess-style hub/table, dark/light themes, 18 board themes, Papercut + Classic pieces, clocks, move list + history preview, drag-and-drop/click moves, promotion, annotations, chat popover, result panel, settings flyout, system dialogs, sounds, persistent `settings.cfg` |
+| Design prototype (`design/`) | **Reference prototype.** OpenDesign simplified pass with 36 states, `DESIGN_SPEC.md`, and screenshots; the raylib client ports it (plus a Random host color option) |
+| Not yet built | Online takeback (local only), reconnect/resume, matchmaking/accounts/ratings, engine/analysis, scaled stage for other window sizes, automated UI tests |
 | CI / releases / project license | **Not yet set up** |
 
 ## Design direction
@@ -219,7 +224,14 @@ The redesign was produced in **OpenDesign** from a frame-by-frame review of an 8
 - Lichess-style states: short start hint, last-move highlight, blue selection + legal dots/capture rings, check red, promotion overlay, right-click green arrows/circles, pending-move/waiting banners, game-over panel with score, short reason, **Rematch** and **Leave**, and a single-panel settings flyout for theme, 18 board presets, pieces, sound, and coordinates (off by default);
 - a minimal Play home: `Play`, three action rows (**Local table**, **Host a game**, **Join with code**), and one relay line with inline edit.
 
-The current raylib screens remain the old shell plus provisional table until the OpenDesign prototype is reviewed and ported. For future UI changes, start from [design/DESIGN_SPEC.md](design/DESIGN_SPEC.md) and [docs/design.md](docs/design.md) instead of inventing a new visual language.
+The raylib client now implements this simplified direction using IBM Plex Sans/Mono TTFs, the 18 board-theme token table, the 1280×800 geometry from `DESIGN_SPEC.md`, and the same interaction model. The **Classic** piece set is [Chessnut](https://github.com/LexLuengas/chessnut-pieces) by Alexis Luengas (Apache 2.0); **Papercut** remains the default. Two deliberate client deviations from the prototype: the Host dialog also offers **Random** (White or Black is picked when the room opens), and connection-loss/opponent-left system dialogs show a single **Leave** action because reconnect/resume is not implemented by the V1 protocol. For future UI changes, start from [design/DESIGN_SPEC.md](design/DESIGN_SPEC.md) and [docs/design.md](docs/design.md) instead of inventing a new visual language.
+
+| Shipped client | |
+|---|---|
+| ![Play hub](docs/screenshots/home.png) | ![Online game table](docs/screenshots/game.png) |
+| ![Chat popover](docs/screenshots/chat.png) | ![Settings flyout](docs/screenshots/settings.png) |
+| ![Promotion overlay](docs/screenshots/promotion.png) | ![Game over result](docs/screenshots/result.png) |
+| ![Light theme, green board, Classic pieces, coordinates on](docs/screenshots/light.png) | |
 
 ## Testing
 
@@ -236,12 +248,12 @@ make test
 | `test_perft` | Six standard positions; start position to depth 5 (4,865,609 nodes), Kiwipete to depth 4 (4,085,603 nodes), positions 3–6 |
 | `test_make_unmake` | Bit-identical undo, incremental hash equals recomputed hash across full trees |
 | `test_san` | Disambiguation, captures, promotions, castling, check/mate suffixes |
-| `test_game` | Fool's mate, stalemate, insufficient material, 50/75-move rules, threefold/fivefold, castling rights, en passant, promotion, resignation, agreement |
-| `test_protocol` | Frame fragmentation/coalescing, bad magic/version/length, every message codec, rejection of invalid payloads |
-| `test_relay_loopback` | Real loopback sockets against an in-process relay: hello, create/join, room full/not found, opaque forwarding, peer-left, re-create, bad-order disconnect |
-| `test_online_loopback` | Two full `OnlineSession`s via the in-process relay: host/guest play, illegal moves, draw offer/decline/accept, rematch with color swap, resignation, threefold claim, peer disconnect |
+| `test_game` | Fool's mate, stalemate, insufficient material, 50/75-move rules, threefold/fivefold, castling rights, en passant, promotion, resignation, timeout, agreement |
+| `test_protocol` | Frame fragmentation/coalescing, bad magic/version/length, every message codec (including clock, chat, move hint), rejection of invalid payloads |
+| `test_relay_loopback` | Loopback/port helpers, local-only relay bind, exclusive listening port; real loopback sockets against an in-process relay: hello, create/join, room full/not found, opaque forwarding, peer-left, re-create, bad-order disconnect |
+| `test_online_loopback` | Two full `OnlineSession`s via the in-process relay: host/guest play, illegal moves, clocks, chat both ways, guest history + move hints, draw offer/decline/accept, rematch with color swap, resignation, threefold claim, peer disconnect |
 
-**Latest local result:** 13,733 checks, 0 failures (about 6 seconds including compile on the development machine). Details, perft numbers, and the manual UI smoke checklist are in [docs/testing.md](docs/testing.md).
+**Latest local result:** 13,812 checks, 0 failures (about 6 seconds including compile on the development machine). Details, perft numbers, and the manual UI smoke checklist are in [docs/testing.md](docs/testing.md).
 
 ## Repository layout
 
@@ -250,20 +262,22 @@ make test
 ├── Makefile                  # thin launcher; forwards to nob
 ├── nob.c / nob.h             # build script + vendored NoBuild header
 ├── src/
-│   ├── main.c                # window lifecycle; allocates App once
-│   ├── app.c / app.h         # screens, local/online table adapters, input
-│   ├── online.c / online.h   # host/guest session state machine
+│   ├── main.c                # window lifecycle, CLI (--relay/--port), allocates App once
+│   ├── app.c / app.h         # screens, modals, table adapters, board interaction, sounds
+│   ├── settings.c / .h       # settings.cfg load/save (theme, board, pieces, sound, coords, relay)
+│   ├── online.c / online.h   # host/guest session, clocks, chat, history, move hints
 │   ├── chess/                # pure C11 rules core (no raylib, no malloc)
 │   ├── protocol/             # frame + typed message codecs
 │   ├── net/                  # non-blocking TCP + framed Conn
-│   ├── relay/                # room relay (embedded on host, or --relay mode)
-│   └── ui/                   # raylib rendering, assets, theme, input polling
+│   ├── relay/                # room relay (embedded loopback on host, or --relay mode)
+│   └── ui/                   # ui.c, theme.c (18 board themes), icons.c, assets.c (fonts/pieces/sounds)
 ├── tests/                    # 9 headless suites (no raylib)
 ├── docs/
 │   ├── architecture.md       # detailed technical reference
-│   ├── design.md             # Lichess-style redesign research and targets
-│   └── testing.md            # test strategy, perft fixtures, manual checks
-├── design/                   # OpenDesign interactive prototype (not shipped)
+│   ├── design.md             # Lichess-style redesign research, simplification pass, port notes
+│   ├── testing.md            # test strategy, perft fixtures, manual checks
+│   └── screenshots/          # clean 1280x800 captures of the shipping C client
+├── design/                   # OpenDesign interactive prototype (design reference, not shipped)
 │   ├── README.md             # how to run it + what is real vs simulated
 │   ├── DESIGN_SPEC.md        # tokens, coordinates, states, backend additions
 │   ├── index.html + css/js   # fixed 1280x800 Lichess-style prototype
@@ -277,12 +291,14 @@ make test
 ## Limitations and non-goals
 
 - **Platform:** Windows x64 is the only built and tested target. The POSIX branches in `net.c` are not exercised by the test suite.
-- **Not in V1:** engine/bot, matchmaking pool, accounts, ratings, spectators, tournaments, variants, analysis board, reconnect-after-drop.
-- **Not yet built:** clocks, chat/quick chat, board annotations, move-history browsing, drag-and-drop, multiple board themes, piece-set picker, persistent settings, sound. [docs/design.md](docs/design.md) tracks what each needs in the C backend.
-- **Networking:** plaintext TCP, no TLS or authentication. Room codes are bearer secrets; the relay binds `0.0.0.0` and is intended for self-hosting. Do not treat it as hardened for hostile internet exposure without adding TLS, rate limiting, and idle-client reaping.
-- **Trust:** the host is authoritative and can cheat. That is acceptable for casual, unrated play.
+- **Not in V1:** engine/bot, matchmaking pool, accounts, ratings, spectators, tournaments, variants, analysis board, reconnect-after-drop, online takeback (local takeback works).
+- **Online clocks:** fixed 60 s + 0 increment, host-authoritative; local tables are untimed (`∞`). Clocks continue while a client is disconnected; reconnect/resume is not implemented, so a dropped player cannot return to the live game.
+- **Chat:** local-only overlay backed by `MSG_CHAT` quick/text messages with a 64-message bounded log; no persistence across rematches or app restarts, no profanity filter or blocking.
+- **Themes and pieces:** settings persist in `settings.cfg` next to the executable; a corrupt or unwritable file falls back to in-memory defaults. Sound uses synthesized tones and silently stays off when no audio device is available.
+- **Networking:** plaintext TCP, no TLS or authentication. Room codes are bearer secrets. The embedded host relay binds `127.0.0.1` only; `--relay` binds `0.0.0.0` for self-hosting and is not hardened for hostile internet exposure without TLS, rate limiting, and idle-client reaping. Embedded relay creation supports IPv4 loopback (`127.0.0.0/8`, `localhost`); `::1` is not auto-hosted.
+- **Trust:** the host is authoritative and can cheat (including choosing its own color when Random is used). That is acceptable for casual, unrated play.
 - **History capacity:** `Game` keeps up to 2,048 plies; attempts beyond that are rejected explicitly. `Game` is ~330 KB and must be heap- or static-allocated.
-- **UI automation:** rendering and mouse/keyboard wiring are manually smoke-tested; automated coverage stops at the headless core/session/socket layers.
+- **UI automation:** rendering, mouse/keyboard wiring, and the embedded relay flow were smoke-tested manually with two instances and 1280×800 screenshots; automated coverage stops at the headless core/session/socket layers.
 
 ## Documentation
 
@@ -290,7 +306,7 @@ make test
 |---|---|
 | [docs/architecture.md](docs/architecture.md) | Module boundaries, data model, wire protocol, relay rules, session state machine, build internals |
 | [docs/testing.md](docs/testing.md) | Suite-by-suite coverage, perft fixtures, loopback test mechanics, manual play checklist |
-| [docs/design.md](docs/design.md) | Why Match Sheet was retired, Lichess patterns to copy, design tokens/states, backend gaps for the redesign |
+| [docs/design.md](docs/design.md) | Why Match Sheet was retired, the simplification pass, Lichess patterns, tokens/states, and what the raylib port implemented |
 | [design/README.md](design/README.md) · [design/DESIGN_SPEC.md](design/DESIGN_SPEC.md) | Run the interactive design prototype; pixel-level handoff for the C/raylib port |
 | [CONTRIBUTING.md](CONTRIBUTING.md) | Local setup, coding rules, how to add a protocol message or rule test, commit hygiene |
 | [assets/CREDITS.md](assets/CREDITS.md) · [vendor/README.md](vendor/README.md) | Third-party versions, checksums, licenses |
@@ -301,10 +317,10 @@ make test
 - [raylib](https://www.raylib.com) 6.2 — windowing, input, and 2D rendering (zlib license).
 - [nob.h](https://github.com/tsoding/nob.h) v3.11.0 by Alexey Kutepov — single-header build system (public domain).
 - [w64devkit](https://github.com/skeeto/w64devkit) — portable Windows C/C++ toolchain used for development.
-- **Fonts:** DM Serif Display and IBM Plex Mono, SIL OFL 1.1 (legacy shell; see `assets/CREDITS.md`); IBM Plex Sans and IBM Plex Mono for the design prototype (`design/assets/fonts/`).
-- **Pieces:** "Papercut" by Nikolay Anzarov, CC BY 4.0; rasterized to `assets/pieces/` from the Lichess piece collection.
+- **Fonts:** IBM Plex Sans and IBM Plex Mono (Regular/Medium/SemiBold TTFs), SIL OFL 1.1; WOFF2 subsets of the same families are used by the design prototype (`design/assets/fonts/`).
+- **Pieces:** "Papercut" by Nikolay Anzarov, CC BY 4.0; "Chessnut" (Classic) by Alexis Luengas, Apache 2.0; both rasterized to `assets/pieces/` from the Lichess piece collection.
 - Perft positions and node counts follow the standard chess-programming reference set.
 
 ## License
 
-No license has been selected for the original C-hess source code yet. Until one is added, the source is all rights reserved by default; please open an issue before redistributing it. Vendored and bundled third-party components remain under their own licenses: raylib (zlib), `nob.h` (public domain), fonts (SIL OFL 1.1), and the Papercut piece set (CC BY 4.0). See [vendor/README.md](vendor/README.md) and [assets/CREDITS.md](assets/CREDITS.md).
+No license has been selected for the original C-hess source code yet. Until one is added, the source is all rights reserved by default; please open an issue before redistributing it. Vendored and bundled third-party components remain under their own licenses: raylib (zlib), `nob.h` (public domain), fonts (SIL OFL 1.1), the Papercut piece set (CC BY 4.0), and the Chessnut piece set (Apache 2.0). See [vendor/README.md](vendor/README.md) and [assets/CREDITS.md](assets/CREDITS.md).

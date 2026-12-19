@@ -98,7 +98,7 @@ Final delivered tokens (dark default; light theme variants in [DESIGN_SPEC.md §
 
 Board theme presets (18, all visible in the settings grid): Brown (default), Green, Blue, Purple, Grey, Paper, Wood, Olive, Rose, Slate, Sand, Night, Aqua, Coral, Ink, Moss, Lavender, Wine. Board state overlays are fixed across themes: blue selection (`rgba(66,110,170,.84)`), 18 px quiet-target dot, 58 px capture ring, red radial check + `!` badge. Coordinates default **off**. Piece sets: `Papercut` and `Classic` (finish variants of the same geometry in the prototype); the raylib port needs a genuinely distinct second set with a redistributable license and updated `assets/CREDITS.md`.
 
-Legacy fonts (DM Serif Display, IBM Plex Mono) and the existing paper palette stay for the old menu only until the port replaces it; new screens must not extend Match Sheet.
+The port replaced the legacy paper palette and DM Serif Display fonts entirely; the client now ships IBM Plex Sans/Mono TTFs (with the OFL texts) and the dark/light token sets above.
 
 ## Target geometry at 1280×800
 
@@ -129,29 +129,31 @@ The prototype and port target the following reachable states (the demo switcher 
 
 Every state must be reachable through the UI itself; the switcher is only a review aid.
 
-## Feature gap: what the C backend still needs
+## Feature status: what the raylib port implemented
 
-The current backend already supports local play, accept/decline draw, draw claim (50-move/threefold on the side to move), resignation, rematch with color swap, disconnect handling, local undo, and flip. The new design intentionally shows the following items; each needs work in C:
+The V1 backend already supported local play, accept/decline draw, draw claim (50-move/threefold on the side to move), resignation, rematch with color swap, disconnect handling, local undo, and flip. The port added the remaining UI and backend pieces:
 
-| Design feature | Current state | Work required |
+| Design feature | Status in C client | How it works |
 |---|---|---|
-| Clocks / timeout | Not implemented | Add per-side clock state (initial time, increment) to the table session; host ticks and broadcasts authoritative remaining time or flags; add timeout result/reason to `Game` or session; protocol snapshot fields or a `CLOCK` message; host authority; tests. Prototype clock behavior is a visual mock. |
-| Chat + quick messages | Not implemented | Add a `CHAT` game message carrying a bounded quick-phrase id or short text (no free-form HTML); relay remains opaque; host/guest deliver to the top-bar chat popover; sanitize/cap length and keep a bounded local history; tests. Quick buttons `GG/WP/TY/GTG/BYE` plus the compact input; local games hide chat. |
-| Right-click annotations | Not implemented | UI-only overlay: drag = arrow, click = circle, multiple allowed, left-click/move clears. No protocol change or opponent visibility in V1. Keep annotations in `app` or a `ui/annotations` module. |
-| Board presets (18 themes) | Single sage/cream palette | Move theme definitions into a data table; apply colors to squares, last move, selection, check, move highlight, coordinates; persist selection. No protocol change. |
-| Piece-set picker (2+ sets) | One Papercut PNG set | Render prototype sets as SVG outlines; for raylib bundle additional licensed piece PNG/TTF set(s) and add to `UiAssets`; update `assets/CREDITS.md`; no protocol change. |
-| Drag-and-drop moves | Click-click only | UI input: pointer-down on own piece starts drag, ghost follows cursor, target highlight, drop applies; release off-target cancels; keep click-click as fallback. No core/protocol change. |
-| Premove / hover highlight | Not implemented | Optional after drag/drop; premove requires turn-independent input state and host validation (rejections already supported). |
-| History browsing (first/prev/next/last) | Not implemented; table always shows live position | Add `view_ply` preview offset in app; render historical `Position` from snapshots/SAN; disable move input while browsing; “return to live” on new move; host/guest need readable history (`Game.plies` for local/host; guest has SAN list but not historical positions — either request/retain snapshots or restrict guest preview to available history). |
-| Takeback online | Local-only undo | Add `TAKEBACK_REQUEST`/`TAKEBACK_RESPONSE` kinds; host undoes two plies (or one on request) and broadcasts a snapshot; guest truncates sheet if ply moves backward. Host local undo already exists. Multi-ply takebacks are playable via existing `DRAW_RESPONSE`-style flow. |
-| Draw claim “by intended move” | Claim only when position/clock has already reached threshold | Optional FIDE completeness: test whether the move about to be played would create the third repetition/50-move state before making it. Core addition + tests. |
-| Quick rematch/draw banners | Buttons in action grid | Visually match prototype banners/states; logic already exists. |
-| Sound toggle | No audio | Add optional raylib audio init with graceful failure, move/capture/check sounds, persisted mute toggle; does not block play if audio device is absent. |
-| Settings persistence | None | Persist theme/board/piece/sound/coordinates (coordinates default **off**) to a small config file next to app data (or exe dir); load on `app_init`; handle missing/corrupt file gracefully. Prototype uses `localStorage` key `chess.settings.v2`. |
-| Responsive/scaled stage | Fixed 1280×800 window | Optional later: render at 1280×800 to a render target and letterbox/scale; not needed for V1 desktop. |
-| Reconnect/resume | Out of scope | Would need session tokens, room persistence, and state sync; explicitly deferred. |
+| Clocks / timeout | **Done** | Host-authoritative 60 s + 0 clock in `online.c`; host ticks from a monotonic clock, broadcasts `CLOCK_UPDATE` on every state change and every 0.5 s, flags at zero and emits `GAME_END_TIMEOUT`; guest interpolates from its local receive time and never flags. Local tables show untimed `∞`. |
+| Chat + quick messages | **Done** | `MSG_CHAT` carries a quick id (`GG/WP/TY/GTG/BYE`) or sanitized text ≤160 chars; relay forwards opaquely; bounded 64-entry local log; top-bar popover with quick row and input; cleared on rematch; hidden in local games. |
+| Right-click annotations | **Done** | UI-only: right-click toggles a circle, right-drag draws an arrow, dedupe exact arrows, left board press clears; max 32; drawn above pieces. Not transmitted. |
+| Board presets (18 themes) | **Done** | `src/ui/theme.c` holds the 18 token rows; swatch grid applies immediately and persists. |
+| Piece-set picker (2 sets) | **Done** | Papercut (CC BY 4.0) and Classic/Chessnut (Apache 2.0) PNG sets in `assets/pieces/`; previews and board swap live; persisted. |
+| Drag-and-drop moves | **Done** | Pointer-down arms drag at 4 px, 64 px ghost, legal-target hover overlay, drop applies (including promotion); click-to-move retained; release on origin keeps selection. |
+| Premove | Not implemented | Out of scope for V1; host validation of rejected moves already handles stale/illegal requests. |
+| History browsing | **Done** | `view_ply` preview in `app.c`; local/host read `Game.plies`, guest keeps per-ply `Position` snapshots; move controls and move cells navigate; Return to live; input/draw/resign/takeback blocked while browsing; clocks keep running live. |
+| Last-move highlight for guest | **Done** | `MSG_MOVE_HINT` (from/to squares) sent after snapshots with a move; guest stores per-ply hints so live and preview highlights match the host. |
+| Takeback online | Not implemented | Local takeback works; the simplified online control row has no takeback button. Would need request/response messages + host two-ply undo. |
+| Draw claim “by intended move” | Not implemented | Claim works when the live position/clock already qualifies; intended-move claims are optional FIDE completeness. |
+| Quick rematch/draw banners | **Done** | Footer pending/offered banners and rematch prompt match the prototype; logic uses existing session flags. |
+| Sound | **Done** | Optional raylib audio init with graceful fallback; synthesized move/capture/check/end/notify tones; Sound toggle persists. |
+| Settings persistence | **Done** | `settings.cfg` next to the executable (`src/settings.c`), loaded on `app_init`; corrupt/missing file falls back to defaults; coordinates default off. |
+| Random host color | **Added beyond prototype** | Host dialog offers White / Random / Black; Random picks a side when Open room is pressed. |
+| Responsive/scaled stage | Not implemented | Fixed 1280×800 window; render-target letterboxing is optional future work. |
+| Reconnect/resume | Out of scope | System dialogs (connection lost / opponent left) show a single Leave action; room persistence and resume tokens are deferred. |
 
-Backend changes must keep the rules core free of raylib and keep protocol payloads length-checked. Each new message needs codec tests, relay loopback coverage if forwarded, and an online loopback scenario.
+Protocol changes stayed length-checked and headless-tested: codec tests, relay loopback coverage, and online loopback scenarios cover clock, chat, move hints, guest history, and timeout results.
 
 ## OpenDesign workflow
 
@@ -161,25 +163,25 @@ Backend changes must keep the rules core free of raylib and keep protocol payloa
 - **Primary prompt:** build a fixed 1280×800 dark stage that copies Lichess layout/density/controls, branded C-hess only, with Play hub, Host/Join flows, game screen, board interactions and annotations, settings flyout, game-over and disconnect states, plus `DESIGN_SPEC.md` for the C/raylib port.
 - **Delivered artifacts (checked in under [`design/`](../design/README.md)):** `index.html`, `styles.css`, `game.css`, `js/engine.js`, `js/data.js`, `js/app.js`, bundled IBM Plex Sans/Mono WOFF2 files with OFL texts, `DESIGN_SPEC.md` (tokens, 1280×800 coordinates, component/interaction reference, state model, backend additions, accessibility notes, deviations), and clean 1280×800 screenshots.
 
-**Status:** the **simplified pass** is delivered and in review; it is not yet accepted as final nor ported to raylib. OpenDesign kept all 36 demo state IDs (switcher above the fixed 1280×800 stage) and reported 94/94 headless-Chrome checks passing across them with 0 console errors and 0 uncaught exceptions (board 560×560, rail 312×560 in every game-table state). The first pass's captured-pieces row bug was resolved by removing the captured/material rows altogether in the simplification pass. Known prototype limits are deliberate and recorded in `design/DESIGN_SPEC.md` §10: the opponent, clocks, chat, and relay outcomes are simulated; `Papercut` and `Classic` share vector geometry as finish variants; the prototype relay default is `127.0.0.1:4747` while the C client uses `127.0.0.1:7777`; `New opponent` was removed and game over offers only Rematch and Leave.
+**Status:** the **simplified pass** is **ported to the C11 + raylib client** (commit `9dbffa6` and follow-ups). OpenDesign kept all 36 demo state IDs and reported 94/94 headless-Chrome checks passing across them with 0 console errors (board 560×560, rail 312×560 in every game-table state). Known prototype limits are deliberate and recorded in `design/DESIGN_SPEC.md` §10: the opponent, clocks, chat, and relay outcomes are simulated in the prototype; `Papercut` and `Classic` share vector geometry there while the C client ships Papercut and Chessnut (Classic); the prototype relay default is `127.0.0.1:4747` while the C client uses `127.0.0.1:7777`; `New opponent` was removed and game over offers only Rematch and Leave.
 
-| Prototype snapshot | |
+| Prototype snapshot (design reference) | |
 |---|---|
 | ![Play hub, simplified](../design/screenshots/home.png) | ![Active game table, simplified](../design/screenshots/game.png) |
 | ![Board annotations](../design/screenshots/annotations.png) | ![Chat popover](../design/screenshots/chat.png) |
 | ![Board settings flyout](../design/screenshots/settings-board.png) | ![Game over](../design/screenshots/game-over.png) |
 
-See [../design/README.md](../design/README.md) for how to run the prototype and what is real versus simulated, and [../design/DESIGN_SPEC.md](../design/DESIGN_SPEC.md) for the full handoff.
+The shipped client screenshots are in [`docs/screenshots/`](screenshots/home.png) (home, game, chat, settings, promotion, result, light theme). See [../design/README.md](../design/README.md) for how to run the prototype and what is real versus simulated, and [../design/DESIGN_SPEC.md](../design/DESIGN_SPEC.md) for the full handoff.
 
-## Port plan (after design acceptance)
+## Port outcome (completed)
 
-1. **Assets:** add IBM Plex Sans/Mono TTF files (woff2 cannot be loaded by raylib's font loader) with OFL licenses; add the second piece set with a compatible license; keep loader validation strict.
-2. **Theme/tokens:** replace `src/ui/theme.h` with the dark token set and layout constants from `DESIGN_SPEC.md`; add board theme table.
-3. **UI modules:** split drawing into `board_view` (geometry/input mapping), `table_screen`, `home_screen`, `lobby_modals`, `settings_flyout`, `chat_popover`, `annotations`; keep `UiInput`/`UiAction` as the app boundary.
-4. **App state:** add `color-scheme/board/piece/sound/coordinates` settings, `view_ply` history preview, drag state, annotation overlay, modal/flyout/popover state, chat/toasts; keep `app_table_*` adapters.
-5. **Backend gaps:** clocks, chat, takeback online, claim-by-intended-move (order by risk/benefit; clocks/chat are the largest protocol changes).
-6. **Verification:** extend headless tests for every protocol/session change; manual checklist in [testing.md](testing.md) updated for drag/drop, annotations, themes, clocks, chat; capture final screenshots for README.
-7. **Remove the old shell:** delete Match Sheet-specific drawing and legacy DM Serif assets if unused; update README/docs/credits.
+1. **Assets:** IBM Plex Sans/Mono TTFs (Regular/Medium/SemiBold) with OFL texts added; Classic piece set added as Chessnut (Apache 2.0) PNGs rasterized from the Lichess collection; legacy DM Serif files removed.
+2. **Theme/tokens:** `src/ui/theme.c` owns dark/light palettes, 18 board-theme rows, layout constants, and piece-set ids; `theme.h` keeps the 1280×800 geometry.
+3. **UI modules:** retained the `UiInput`/`UiAction` + `app` boundary; split rendering into `ui.c` (layout, hit testing, screens, modals, settings, chat, toast), `theme.c`, `icons.c`, and `assets.c` rather than one file per screen.
+4. **App state:** added persistent settings, modal stages, relay inline edit, chat draft/log, `view_ply`, drag state, annotation array, toasts, and sound cues; kept `app_table_*` adapters and added `app_table_position_at` / `app_table_last_move_at` / clock accessors.
+5. **Backend:** clocks/timeout, chat, move hints, guest history snapshots, and timeout results are implemented and tested. Online takeback and claim-by-intended-move remain out of scope; the simplified online control row does not expose takeback.
+6. **Verification:** headless totals rose to 13,812 checks; two-instance manual QA covered embedded relay hosting/joining, clocks, moves, chat, preview, resign, rematch color swap, claim draw, promotion, drag-and-drop, leave confirm, opponent-left, settings persistence/light theme, and both piece sets; shipped-client screenshots are in `docs/screenshots/`.
+7. **Old shell removed:** Match Sheet drawing, theme, and DM Serif assets are gone.
 
 ## Acceptance criteria for the redesign
 
