@@ -204,7 +204,7 @@ Deep dive: [docs/architecture.md](docs/architecture.md). Test matrix: [docs/test
 | Relay (`src/relay`) | **Done.** Embedded in the player executable for loopback hosting, or headless via `--relay`; room creation/join, opaque forwarding, peer-left, errors, expiry; 64 clients / 64 rooms |
 | Online client session (`src/online`) | **Done.** Host/guest flows, move validation, draw/claim/resign/rematch, disconnect handling, loopback tests |
 | raylib client (`src/app`, `src/ui`) | **Playable, provisional look.** Local and online tables work; visual layer is awaiting the Lichess-style redesign port |
-| Design prototype (`design/`) | **Delivered, in review.** OpenDesign prototype with 36 states, `DESIGN_SPEC.md`, and screenshots; not yet ported |
+| Design prototype (`design/`) | **Simplified pass delivered, in review.** OpenDesign prototype with 36 states, `DESIGN_SPEC.md`, and screenshots; not yet ported |
 | Clocks, chat, annotations, drag-and-drop, themes, piece-set picker | **Not yet implemented in C** — specified in `design/DESIGN_SPEC.md` §8 |
 | CI / releases / project license | **Not yet set up** |
 
@@ -212,12 +212,12 @@ Deep dive: [docs/architecture.md](docs/architecture.md). Test matrix: [docs/test
 
 The first visual direction, **Match Sheet** (paper, serif masthead, editorial menu), was rejected: it read as an art project rather than a chess client. The new direction is deliberately derivative of the best free chess UX: **copy the proven interaction patterns of Lichess.org**, under C-hess's own brand and with only features C-hess actually supports.
 
-The redesign was produced in **OpenDesign** from a frame-by-frame review of an 8:45 Lichess reference recording. The interactive prototype, its 500+ line handoff spec, fonts, and clean screenshots are checked in under [`design/`](design/README.md). The rationale, design tokens, and backend gaps are documented in [docs/design.md](docs/design.md). In short:
+The redesign was produced in **OpenDesign** from a frame-by-frame review of an 8:45 Lichess reference recording, then simplified after review into a quiet desktop tool (less text, less info, fewer markings). The interactive prototype, its handoff spec, fonts, and clean screenshots are checked in under [`design/`](design/README.md). The rationale, design tokens, and backend gaps are documented in [docs/design.md](docs/design.md). In short:
 
-- dark neutral canvas and raised panels; green as the only action accent; restrained 3–6 px radii;
-- three-column game layout: game info + chat/quick chat on the left, dominant board in the center, clocks + player blocks + move sheet + action icons on the right;
-- Lichess-style states: start hint, last-move highlight, blue selection + legal dots/capture rings, check red, promotion overlay, right-click green arrows/circles, pending-move/waiting banners, game-over panel with rematch/leave, drawer/flyout settings for theme, boards, and piece sets;
-- a Play home that exposes only real modes: **Local table**, **Host a game**, **Join with code**.
+- dark neutral canvas and a single raised panel surface; green only on primary actions, lime only as the active-clock accent; restrained 3–7 px radii; sentence-case labels only;
+- centered two-column game layout: 560×560 board + 312 px right rail (opponent + clock → move panel with one quiet icon row → own clock); chat is a small popover from the top bar; no left rail and no captured-piece/material rows;
+- Lichess-style states: short start hint, last-move highlight, blue selection + legal dots/capture rings, check red, promotion overlay, right-click green arrows/circles, pending-move/waiting banners, game-over panel with score, short reason, **Rematch** and **Leave**, and a single-panel settings flyout for theme, 18 board presets, pieces, sound, and coordinates (off by default);
+- a minimal Play home: `Play`, three action rows (**Local table**, **Host a game**, **Join with code**), and one relay line with inline edit.
 
 The current raylib screens remain the old shell plus provisional table until the OpenDesign prototype is reviewed and ported. For future UI changes, start from [design/DESIGN_SPEC.md](design/DESIGN_SPEC.md) and [docs/design.md](docs/design.md) instead of inventing a new visual language.
 

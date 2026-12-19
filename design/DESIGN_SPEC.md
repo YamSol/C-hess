@@ -1,26 +1,20 @@
 # C-hess — Desktop Client Design Specification
 
-> Handoff for the C11 + raylib implementation at a fixed **1280×800** window.
-> Prototype entry point: `index.html` (plus `styles.css`, `game.css`, `js/engine.js`, `js/data.js`, `js/app.js`, `assets/fonts/`).
+> Simplified desktop pass. Fixed **1280×800** stage for the C11 + raylib client.
+> Prototype entry: `index.html` (+ `styles.css`, `game.css`, `js/engine.js`, `js/data.js`, `js/app.js`, `assets/fonts/`).
 > Reference basis: `references/NOTES.md`, `references/01..10-*.jpg`, `references/video-overview/*`.
 
 ---
 
 ## 1. Goal and product boundary
 
-C-hess is a private two-player chess client with no accounts, no ratings, no matchmaking pool and no chess engine. Online play uses a host-created room with a six-character code; a relay pairs the two clients and the host's game is authoritative. Local hot-seat is a second real mode.
+C-hess is a private two-player chess client: no accounts, ratings, matchmaking pool or chess engine. Online play uses a host-created room code; a relay pairs both clients and the host's game is authoritative. Local hot-seat is the second mode.
 
-This prototype is a clickable specification for that client. It deliberately copies the **layout, density, hierarchy, controls and feedback patterns** of a proven desktop chess client, with C-hess branding and only the features listed in `references/NOTES.md`.
+This pass keeps the proven Lichess-style dark interaction model but strips the interface down to a quiet desktop tool: fewer surfaces, fewer labels, no helper paragraphs, no decorative hero, no left game rail and no captured-material rows. All working behavior and **all 36 demo state IDs** are preserved.
 
-Not in V1 and not present in the UI: accounts, sign-in, ratings, matchmaking pool, "play against computer", analysis board, puzzles, watch, learn, tournaments, 3D board, background-image settings, dead top-navigation items.
+Not in V1 and not present in the UI: accounts, sign-in, ratings, matchmaking pool, "play against computer", analysis board, puzzles, watch, learn, tournaments, 3D board, background images, dead top-navigation items.
 
-The prototype simulates three things that real C-hess gets from the relay/opponent:
-
-1. The scripted opponent (opening-book first replies, then legal moves).
-2. Clock movement and timeout.
-3. Relay availability, guest joining and disconnect events.
-
-These simulations are for demonstrating states. They are not product features and are not exposed as fake controls inside the stage.
+The prototype simulates three things that real C-hess gets from the relay/opponent: the scripted opponent (opening-book first replies, then legal moves), clock movement/timeouts, and relay availability/disconnect events. These simulations are not product features and have no controls inside the stage.
 
 ---
 
@@ -29,79 +23,71 @@ These simulations are for demonstrating states. They are not product features an
 | File | Purpose |
 |---|---|
 | `index.html` | Runnable prototype entry. Open directly in a current Chromium/Firefox browser. |
-| `styles.css` | Page shell, design tokens, top bar, Play hub, modals, settings flyout, system overlay, toasts. |
-| `game.css` | Game table, board, annotations, chat, clocks, move list, action strip, game-over panel. |
-| `js/engine.js` | Local chess rules engine: legal move generation, castling, en passant, promotion, SAN, check/checkmate/stalemate, insufficient material, threefold repetition, fifty-move rule, FEN, snapshots. |
+| `styles.css` | Shell, layout primitives, tokens, top bar, centered Play hub, modals, single-panel settings flyout, system dialogs, toasts. |
+| `game.css` | Centered two-column game layout, board, right rail, move controls/panel, result block, chat popover. |
+| `js/engine.js` | Local rules engine: legal moves, castling, en passant, promotion, SAN, check/checkmate/stalemate, insufficient material, threefold repetition, fifty-move rule, FEN, snapshots. |
 | `js/data.js` | Board themes, piece-set definitions, quick-chat presets, Opera Game sample, claim sequence, promotion FEN, opening book, demo-state catalogue. |
 | `js/app.js` | State, rendering, interaction flows, scripted opponent, clocks, persistence, demo loader. |
-| `assets/fonts/*.woff2` | Self-hosted IBM Plex Sans (400/500/600) and IBM Plex Mono (400/500/600). |
+| `assets/fonts/*.woff2` | Self-hosted IBM Plex Sans (400/500/600) and IBM Plex Mono (400/500/600), plus licence note. |
 | `DESIGN_SPEC.md` | This document. |
 
-The page centers the 1280×800 stage, scales it down (never above 1:1) to fit the viewport, and keeps a 34 px "Demo state" bar outside the stage. State never depends on network access or a build step.
+The page centers the 1280×800 stage, scales it down (never above 1:1) to fit the viewport, and keeps a 34 px "Demo state" bar outside the stage. No build step or network access is required.
 
-Persistence uses `localStorage` key `chess.settings.v1` for theme, board theme, piece set, sound, coordinates and relay address. If storage is unavailable, settings work in memory for the session.
+Settings use `localStorage` key `chess.settings.v2` for theme, board theme, piece set, sound, coordinates and relay address. If storage is unavailable, settings work in memory for the session. Coordinates default to **off** for a fresh profile.
 
 ---
 
 ## 3. Design direction
 
-**One line:** Lichess-grade dark desktop chess chrome — neutral warm-charcoal surfaces, a board-dominant three-column table, lime active-clock rails, green action fills and slate-blue move selection — branded as C-hess with an original geometric mark.
+**One line:** a quiet dark desktop chess tool — page `#161512`, one raised panel surface (`#262421`), generous whitespace, concise sentence-case labels, neutral selected states, green only on primary actions and the active clock accent, and functional board colors.
 
-- **Brand mark:** 32×32 rounded square (`#5a8b22`, radius 7) with an ivory "C" arc and a small ivory chevron/diamond in the opening. Wordmark `C-hess` in IBM Plex Sans 600, 20 px. The mark doubles as a large low-opacity watermark in the Play hero (5.5% opacity).
-- **No Lichess assets:** no Lichess logo, wordmark, knight mark, or `lichess.org` string appears in the UI. No editorial/serif direction, no paper, no magazine masthead.
-- **Density:** desktop-native compact chrome. The reference notes explicitly call for 13–14 px body/button text, so the stage intentionally uses 12.5–13.5 px chrome rather than the 16 px web-body default. Clocks and codes are large display numerals.
-- **Surfaces:** flat, almost no drop shadows inside the stage; 3–7 px radii; 1 px low-contrast borders; hover is a raised neutral surface.
-- **Motion:** functional only. Modals/flyout 160–200 ms ease-out; hover/pressed 80–160 ms; clock and highlights 80–180 ms. Reduced-motion users get near-zero animation and a static loading indicator.
+- **Brand mark:** 32×32 rounded square (`#5a8b22`, radius 7) with an ivory "C" arc and chevron. Wordmark `C-hess` in IBM Plex Sans 600, 19 px. No Lichess logo, wordmark, knight mark or `lichess.org` string.
+- **Removed visual noise:** decorative eyebrows, uppercase micro-labels (PLAY, RELAY, ROOM CODE, LIVE, FINAL, 1+0 • BULLET, C-HESS V1), numbered steps, pill/chip rows, status dots, toolbar text labels, underlines, helper paragraphs, explanatory subtext, hero/watermark panel, game-info card, chat rail and captured/material rows.
+- **Surfaces:** stage ground `--bg` with a single `--panel` surface for clocks, move panel, modals, settings flyout and chat popover. `--raised` / `--hover` are control-state fills, not extra layers. One thin border per panel at most; no decorative dividers.
+- **Color roles:** primary green (`--green`) only for primary modal actions (Open room, Copy, Join, Reconnect, Rematch, Accept, Save relay) and lime (`--lime`) only as the active clock's 3 px top accent, plus red for low clock/errors/destructive confirm. Board states keep their functional colors (last move, selection, legal dots/capture rings, check, drag hover, promotion, annotations).
+- **Typography:** sentence-case product sans (IBM Plex Sans) and mono numerals/codes/SAN (IBM Plex Mono). Copy is reduced to labels, not shortened explanations.
+- **Motion:** functional only. Modal/flyout/toast/popover fade+shift 140–180 ms ease-out; hover/pressed 80–150 ms; clocks 180 ms. Reduced motion gets near-zero durations and static loading indicators.
 
 ### 3.1 Color tokens — Dark (default)
 
 | Token | Value | Use |
 |---|---|---|
-| `--bg` | `#161512` | Page/stage ground, input wells, room-code card |
-| `--bar` | `#1c1b18` | Top bar |
-| `--panel` | `#262421` | Cards, chat, move panel, clocks, modals, flyout |
-| `--panel-2` | `#2e2c29` | Mode buttons, action buttons, selected secondary surfaces |
-| `--raised` | `#383632` | Switch off-state, scrollbar thumb |
-| `--hover` | `#3b3935` | Hover surface |
-| `--border` / `--border-strong` | `rgba(255,255,255,.065)` / `.12` | Panel and control borders |
-| `--text` | `#e9e7e3` | Primary text |
-| `--muted` | `#a6a39d` | Secondary text |
-| `--dim` | `#918d87` | Tertiary text (still ≥4.5:1 on panels) |
-| `--green` / `--green-hover` / `--green-active` | `#4f7f1f` / `#528320` / `#47731b` | Primary buttons, switches, selected rows |
-| `--green-strong` | `#629924` | Status dots and accent rails |
-| `--green-soft` | `rgba(98,153,36,.16)` | Claim/preview/selected tints |
-| `--lime` | `#9bbd4d` | Active clock top rail, settings chevron, focus accents |
-| `--accent-text` | `#a9c96a` | Active nav, text accents, material advantage |
-| `--move-current-bg` / `--move-current-text` / `--move-cursor` | `#3d4b5f` / `#ffffff` / `#9cc1f0` | Current move cell and right cursor |
-| `--danger` / `--danger-hover` | `#a63838` / `#b24343` | Resign/leave confirmation |
-| `--err-bg` / `--err-border` / `--err-text` / `--err-icon` | `rgba(214,102,102,.10)` / `.30` / `#f0a3a3` / `#e57b7b` | Errors, offline relay |
-| `--low-bg` / `--low-border` / `--low-text` | `#7f1d1d` / `#d36b6b` / `#f4dada` | Low clock (under 10 s) |
+| `--bg` | `#161512` | Stage ground, top bar, inputs, segmented control wells, side cards |
+| `--panel` | `#262421` | Clocks, move panel, modals, settings panel, chat popover |
+| `--raised` | `#302e2b` | Secondary buttons, hover surfaces, selected controls, section highlight |
+| `--hover` | `#34322f` | Hover fill for neutral controls |
+| `--border` / `--border-strong` | `rgba(255,255,255,.07)` / `rgba(255,255,255,.13)` | Panel and control borders |
+| `--text` | `#e9e7e3` | Primary text, switches ON track |
+| `--muted` | `#a6a39d` | Secondary text, labels, movement icons |
+| `--selection` | `#d6d2ca` | Neutral selected outline for side, swatch, segment, piece option |
+| `--green` / `--green-hover` / `--green-active` | `#4f7f1f` / `#528320` / `#47731b` | Primary buttons |
+| `--lime` | `#9bbd4d` | Active clock top accent |
+| `--danger` / `--danger-hover` | `#a63838` / `#b24343` | Resign/Leave confirm |
+| `--danger-text` | `#f0a3a3` | Inline errors, invalid border |
+| `--low-bg` / `--low-border` / `--low-text` | `#7f1d1d` / `#d36b6b` / `#f4dada` | Low clock (<10 s) |
+| `--move-current-bg` | `#303b48` | Current move cell highlight |
 | `--focus` | `#8fb7ef` | Keyboard focus ring |
 | `--annot` | `#63b84a` | Right-click board annotations |
-| `--capture-fill` / `--capture-stroke` / `--capture-detail` | `#d9d6cf` / `#d9d6cf` / `#262421` | Captured-piece silhouettes in the material rows (light glyphs + dark detail lines on the dark ground) |
 
-White text on `--green` measures ~4.8:1. Hover stays above 4.5:1. Disabled controls use reduced opacity plus non-color cues (spinner/label change).
+White text on `--green` measures ~4.8:1; hover stays above 4.5:1. `--muted` on `--bg`/`--panel` is >6:1. Disabled states combine reduced opacity with non-color cues where they matter.
 
-### 3.2 Color tokens — Light (optional)
+### 3.2 Color tokens — Light
 
 | Token | Value |
 |---|---|
-| `--bg` / `--bar` / `--panel` / `--panel-2` | `#f0efec` / `#ffffff` / `#ffffff` / `#f4f3f0` |
-| `--raised` / `--hover` | `#e6e4df` / `#e9e7e2` |
+| `--bg` / `--panel` / `--raised` / `--hover` | `#f0efec` / `#ffffff` / `#e9e7e2` / `#e2e0da` |
 | `--border` / `--border-strong` | `rgba(24,22,19,.10)` / `rgba(24,22,19,.20)` |
-| `--text` / `--muted` / `--dim` | `#24221f` / `#5f5c56` / `#6f6b65` |
+| `--text` / `--muted` / `--selection` | `#24221f` / `#5f5c56` / `#3a3732` |
 | `--green` / `--green-hover` / `--green-active` | `#456f1c` / `#3b6117` / `#345613` |
-| `--green-strong` / `--lime` / `--accent-text` | `#4f7f1f` / `#5d881f` / `#3f6719` |
-| `--green-soft` | `rgba(69,111,28,.11)` |
-| `--blue-deep` / `--move-current-bg` / `--move-current-text` / `--move-cursor` | `#d6e1ee` / `#cfddeb` / `#1b2838` / `#2b67a8` |
-| `--err-bg` / `--err-border` / `--err-text` / `--err-icon` | `rgba(170,48,48,.08)` / `.26` / `#8f2929` / `#a83535` |
+| `--lime` | `#5d881f` |
+| `--danger` / `--danger-hover` / `--danger-text` | `#a63838` / `#933030` / `#8f2929` |
 | `--low-bg` / `--low-border` / `--low-text` | `#8b1f1f` / `#b84949` / `#f6dddd` |
+| `--move-current-bg` | `#e4e9ef` |
 | `--focus` / `--annot` | `#1f5fbf` / `#3f8f2c` |
-| `--capture-fill` / `--capture-stroke` / `--capture-detail` | `#54504a` / `#54504a` / `#f2f1ed` |
 
-Board colors are independent of the interface theme. Captured-piece silhouettes invert with the interface theme (light glyphs in Dark, dark ink glyphs in Light) so both material rows keep ≥3:1 contrast against the stage ground regardless of the captured piece's colour.
+Board colors are independent of interface theme. Switch ON uses `--text` track with `--panel` knob; OFF uses `--raised` track with `--muted` knob.
 
-### 3.3 Board theme presets (18; first 12 shown, "Show more" reveals all)
+### 3.3 Board theme presets (18, all visible in the settings grid)
 
 | ID | Name | Light square | Dark square | Last-move overlay | Coord on light / dark |
 |---|---|---|---|---|---|
@@ -124,7 +110,7 @@ Board colors are independent of the interface theme. Captured-piece silhouettes 
 | `lavender` | Lavender | `#e8e2f2` | `#8780ae` | `rgba(190,210,95,.46)` | `rgba(38,30,64,.68)` / `rgba(255,255,255,.86)` |
 | `wine` | Wine | `#efdcdc` | `#98595d` | `rgba(195,210,95,.46)` | `rgba(58,22,26,.70)` / `rgba(255,240,240,.88)` |
 
-Board state overlays are fixed across themes (drawn above the square, below the piece):
+Board state overlays are fixed across themes (drawn above square, below piece):
 
 | State | Treatment |
 |---|---|
@@ -132,350 +118,253 @@ Board state overlays are fixed across themes (drawn above the square, below the 
 | Selected square | `rgba(66,110,170,.84)` blue overlay |
 | Legal quiet target | 18 px circle, `rgba(18,18,15,.30)` |
 | Legal capture target | 58 px ring, 6 px stroke `rgba(18,18,15,.30)` |
-| Drag hover over a legal target | `rgba(255,255,255,.36)` overlay (blue-white if selected) |
-| Checked king | red radial `rgba(240,84,84,.97)` → `rgba(194,48,48,.94)` 44% → `rgba(126,24,24,.90)` plus a 20 px dark-red `!` badge with white border at the square's top-left (not color alone) |
-| Coordinates | 10 px Sans 600, 84% opacity, file letter at bottom-right on the bottom display row, rank number at top-right on the right display column |
+| Drag hover over legal target | `rgba(255,255,255,.36)` overlay (blue-white if selected) |
+| Checked king | red radial `rgba(240,84,84,.97)` → `rgba(194,48,48,.94)` 44% → `rgba(126,24,24,.90)` plus a 20 px dark-red `!` badge with white border at the square's top-left |
+| Coordinates (only when setting is ON) | 10 px Sans 600, 84% opacity, file letter bottom-right on the display bottom row, rank number top-right on the right column |
+
+**Default:** the Coordinates toggle is **OFF** for a fresh profile; turning it ON renders the 16 labels and works in every game/demo state. The choice persists in `chess.settings.v2`.
 
 ### 3.4 Typography
 
 - **UI sans:** `"IBM Plex Sans"` 400/500/600, fallback `"Segoe UI", system-ui, sans-serif`.
-- **Numerals / code:** `"IBM Plex Mono"` 400/500/600, fallback `"Cascadia Mono", Consolas, monospace`, `font-variant-numeric: tabular-nums`.
-- Base stage: 13 px / 1.4.
+- **Numerals / code / SAN:** `"IBM Plex Mono"` 400/500/600, tabular numerals, fallback `"Cascadia Mono", Consolas, monospace`.
+- Base stage 13 px / 1.4.
 
 | Role | Size / weight | Font |
 |---|---|---|
-| Brand wordmark | 20 / 600, -0.015em | Sans |
-| Hero title | 29 / 600, -0.022em, line-height 1.15 | Sans |
-| System dialog title | 18 / 600 | Sans |
+| Brand wordmark | 19 / 600, −0.012em | Sans |
+| Home heading | 30 / 600, −0.02em, line-height 1.1 | Sans |
+| Home action | 15 / 500 | Sans |
+| System title | 17 / 600 | Sans |
 | Modal title | 16 / 600 | Sans |
-| Mode button title / flyout subpage title | 15 / 600 | Sans |
-| Result score | 22 / 600 mono | Mono |
-| Body / modal lead | 13 / 400–500, line-height 1.5–1.56 | Sans |
-| Buttons | 13.5 / 600 (small 12–12.5, large 14); uppercase actions 12–12.5 / 600, +0.045em | Sans |
-| Cards, rows, labels | 12.5–13.5 / 500–600 | Sans |
-| Navigation links, material diff, quick chat | 10–12 / 600, tracking .05–.09em when uppercase | Sans/Mono |
-| Section labels / overline | 10.5–11 / 600, uppercase, tracking .09–.13em | Sans |
-| Clock | 38 / 500, -0.035em, tabular | Mono |
-| Room code | 40 / 600, +0.20em | Mono |
-| Join code digits | 24 / 600 | Mono |
+| Buttons | 13.5 / 600 (small 12–12.5); side-option labels 13.5 / 500 | Sans |
+| Body / modal line | 13 / 400–500, line-height 1.5 | Sans |
+| Field / section label, toggle label | 12.5 / 500; toggle label 13 / 400 | Sans |
+| Chat message / input, offer title | 12.5 | Sans |
+| Result score | 26 / 600 mono | Mono |
+| Result reason | 12.5 / 400, line-height 1.4 | Sans |
+| Clock | 40 / 500, −0.035em, tabular | Mono |
+| Room code | 40 / 600, +0.16em | Mono |
+| Join code digits | 22 / 600 | Mono |
 | SAN moves | 12.5 / 500 | Mono |
-| Move numbers | 11.5 / 400 | Mono |
-| Coordinates | 10 / 600 | Sans |
+| Move numbers | 11 / 400 | Mono |
+| Preview counter | 11.5 / 400 | Mono |
+| Relay address / input, room tag | 12 / 500; room tag 11.5 / 500 | Mono |
+| Board coordinates | 10 / 600 | Sans |
 
-Body-text tokens (`--text`, `--muted`, `--dim`) are chosen for ≥4.5:1 on `--bg` and `--panel`. Primary control labels are always white on `--green`, `--danger`, or `--panel-2` with verified contrast.
+Body tokens (`--text`, `--muted`, `--danger-text`) meet ≥4.5:1 on `--bg` and `--panel`. Primary button labels are white on `--green`/`--danger`.
 
 ### 3.5 Spacing, radii, icons
 
-- Major rhythm: 4 px base; layout gutters 12 / 16 / 24 / 48; micro spacing 2–10 px inside controls for optical alignment.
-- Radii: 3–4 px controls/small inputs, 5–6 px cards, 7 px modals, 9 px switch pills. No oversized radii.
-- Borders: 1 px; focus ring: 2 px solid `--focus`, offset 2 px (offset 3 px on board and modals).
-- Icons: one family, 24×24 viewBox, 1.8–2.2 px round-cap/round-join strokes, filled only for directional transport glyphs (`nav-first/prev/next/last`) and chart-like accents. Functional icons render through an `icon(name, size)` helper that always emits `svg.od-icon` with `--od-icon-size`; content SVGs (brand mark, pieces, annotations) keep their own geometry.
-- Symbol set: local-users, key, enter, relay, gear, sound-on, sound-off, chevrons, close, check, copy, flip, nav-first, nav-prev, nav-next, nav-last, takeback, flag, info, clock, send, alert, wifi-off, exit, refresh, edit, moon, sun, board, cube, theme, shuffle, stopwatch.
+- Rhythm: 4 px base; layout gutters 8 / 12 / 18 / 24; control padding 8–16; stack gaps 4–12. No arbitrary decorative offsets.
+- Radii: 3–4 px controls/segments/inputs, 6 px panels/cards/dialogs, 7 px modal cards, 10 px switch pills.
+- Borders: 1 px; focus ring 2 px solid `--focus`, offset 2 px (3 px on board).
+- Icons: 15-symbol functional set, 24×24 viewBox, 18–19 px rendered. Stroke glyphs use 1.9 px round caps/joins; filled directional transport glyphs (`nav-first/prev/next/last`) and the filled settings cog. **Gear path:** Google Material Icons "settings" (Apache 2.0). All other glyphs are original for this prototype.
+- Symbols: `chat`, `gear`, `chevron-left`, `close`, `check`, `copy`, `flip`, `nav-first`, `nav-prev`, `nav-next`, `nav-last`, `takeback`, `flag`, `send`, `edit`. Everything else from the previous build (top nav, sound, relay, info, alert, wifi, moon/sun, key, users, clock, etc.) is removed.
+- Icons appear only on functional controls: top-bar chat/settings, relay pencil, move controls, Copy/Copied, chat close/send, flip/nav/takeback/flag. No icon tiles on the hub, no icons in toggles/segments, no system-dialog icon circles.
 
 ---
 
 ## 4. 1280×800 layout coordinates
 
-Origin is the top-left of the stage. All values are CSS px at 1:1; the browser may scale the whole stage uniformly, the desktop build uses them directly.
+Origin is the stage top-left. Values are CSS px at 1:1; the browser may scale the whole stage uniformly, the desktop build uses them directly.
 
 ### 4.1 Top bar — `x 0..1280, y 0..52`
 
 | Element | Position |
 |---|---|
-| Bar | `x=0, y=0, w=1280, h=52`, background `--bar`, 1 px bottom border |
-| Brand button | starts `x=24`, 28×28 mark + 9 px gap + wordmark, vertically centered |
-| Primary nav (PLAY, LOCAL) | starts 24 px after brand; links 32 px high, 10 px horizontal padding, 12 px 600 uppercase, 0.075em |
-| Relay chip | right cluster, 30 px high, 10 px horizontal padding, dot 7 px + label; 4 px right margin |
-| Sound button | 34×34 |
-| Settings button | 34×34; 24 px to stage right edge |
-| Right cluster | relay chip → sound → settings, 6 px gaps |
+| Bar | `x=0, y=0, w=1280, h=52`; same `--bg` as stage, no border; padding `0 24px` |
+| Brand button | starts x=24; 28×28 mark + 9 px gap + wordmark; vertically centered |
+| Room tag (online game only) | 14 px after brand; mono 11.5/500 muted, plain text (e.g. `K7M2QX`), no box |
+| Chat button | 36×36 icon button; online game only; sits immediately left of gear (2 px gap); `aria-expanded` reflects popover |
+| Settings button (gear) | 36×36 icon button; right edge at x=1256 (24 px padding) |
 
-Active nav: `--accent-text`. Top bar stays visible on every screen. When a modal, system overlay, toast or settings flyout is open, those layers mount above the screen area (modal/system cover the top bar too; settings flyout starts below the top bar; toasts sit above everything at the bottom).
+Visible controls by screen: **Home** = brand + gear. **Local game** = brand + gear. **Online game (incl. game over)** = brand + room code + chat + gear. No top-nav links, relay chip or sound button exist.
 
-### 4.2 Content band (shared by hub and game)
+### 4.2 Play hub (`#screen-home`, stage y=52..800)
 
-| Column | x range | width | y range | height |
-|---|---|---|---|---|
-| Left rail | 48..312 | 264 | 68..628 | 560 |
-| Center | 336..896 | 560 | 68..628 | 560 |
-| Right rail | 920..1232 | 312 | 68..628 | 560 |
-| Gutters | 312..336 and 896..920 | 24 | — | — |
-| Outer margins | 0..48 and 1232..1280 | 48 | — | — |
+Single centered column, 360 px wide, centered horizontally (`x=460..820`); group vertically centered in the 748 px area below the bar with 24 px bottom padding. Measured at 1:1: column `y=273.5..554.5`, height 281.
 
-Screen coordinates below the 52 px top bar start at y=52; a 16 px top padding gives the band top y=68.
-
-### 4.3 Play hub (`#screen-home`)
-
-```
-x=48                     x=312  x=336                         x=896  x=920                   x=1232
-┌──────────────────────┐       ┌────────────────────────────────┐       ┌──────────────────────┐  y=68
-│ Relay card  (≈184)   │       │                                │       │  (112px top pad)     │
-├──────────────────────┤       │  PLAY                          │       │  [Local table   62]  │  y=180
-│ How a table works    │       │  Choose your table.            │       │  [Host a game   62]  │  y=252
-│ (flex: fills rest)   │       │  Real chess with a friend…     │       │  [Join with code 62] │  y=324
-│                      │       │                                │       │                      │
-│                      │       │        watermark mark          │       │  Private by default… │
-├──────────────────────┤       │  ────────────────────────────  │       │  Takeback note…      │
-│ C-hess V1 tags (≈92) │       │  Local · Codes · Authoritative │       │                      │
-└──────────────────────┘       └────────────────────────────────┘       └──────────────────────┘  y=628
-```
-
-- **Home grid:** `padding: 16px 48px 0; grid-template-columns: 264px 560px 312px; column-gap: 24px; align-items: start`. Left column fixed height 560; hero 560×560; right column `padding-top: 112px`.
-- **Relay card:** title "Relay" + status chip; address well 36 px high (mono 13.5, copy icon button 27×27); description; "Change address" secondary button 32 px high. Offline: red-tinted chip, red-tinted copy and offline description.
-- **How a table works:** title 13.5/600; 3 steps, each 23 px numbered circle + 12.5/600 title + 12/400 description, 12 px gap.
-- **Scope card:** label "C-hess V1" + non-interactive tags: No accounts, No ratings, No engine, No lobby list.
-- **Hero:** overline "PLAY" 11/600 accent; title; 2–3 lines of copy max-width 322; optional body copy; large watermark mark 452×452 at right −58 / bottom −34, opacity .055; bottom fact row separated by a 1 px top border.
-- **Mode buttons:** 3 × 62 px high, 10 px gap, `--panel-2`, icon well 36×36, title 15/600, subtitle 12/400 muted, trailing chevron 17 px. Hover raises surface and border.
-- **Notes:** 12.5/1.58 muted; strong lead in `--text`.
-
-### 4.4 Game table (`#screen-game`)
-
-```
-x=48                          x=312  x=336                          x=896  x=920                    x=1232
-┌───────────────────────────┐       ┌──────────────────────────────────┐       ┌────────────────────────┐  y=68
-│ Game info card (auto)     │       │                                  │       │ Captured by top   24px │
-│                           │       │                                  │       │ ┌────────────────────┐ │  4
-├───────────────────────────┤       │                                  │       │ │ Clock top     62px │ │
-│                           │       │          BOARD  560×560          │       │ └────────────────────┘ │  4
-│ Chat room                 │       │          64 squares × 70px       │       │ ● White · You    26px  │  4
-│ flex: 1                   │       │                                  │       │ ┌────────────────────┐ │
-│                           │       │                                  │       │ │ Move panel  rest   │ │
-│                           │       │                                  │       │ └────────────────────┘ │  4
-│                           │       │                                  │       │ ● Black · Opp.   26px  │  4
-│                           │       │                                  │       │ ┌────────────────────┐ │
-│                           │       │                                  │       │ │ Clock bottom  62px │ │
-├───────────────────────────┤       │                                  │       │ └────────────────────┘ │  4
-│ input / quick bar         │       │                                  │       │ Captured by bottom 24  │
-└───────────────────────────┘       └──────────────────────────────────┘       └────────────────────────┘  y=628
-```
-
-**Left rail** — 264×560, flex column, 12 px gap.
-
-- **Info card:** `padding 12px 14px`; 34 px icon well; title 13.5/600 ("1+0 • Casual • Bullet" online, "Casual • Local table" local); sub 11.5 muted ("right now" / "just now"); two player rows 12.5 (filled dot for White, outlined for Black + "White · You", etc.); after game over a 1 px divider + reason line 12/1.45.
-- **Chat card:** flex 1, min-height 0, `--panel` card, overflow hidden. Header 38 px with title 12.5/600 and 34×18 switch; message list flex 1 with 8 px gaps, author 10.5/600 (accent for You), text 12.5/1.45; quick-chat bar 5 equal columns × 30 px high, 10.5/600 uppercase tracking; input row padding 8, input 32 px high, send button 32×32. Local games replace the chat body with a centered "Local table" note and no inputs.
-
-**Center board** — `#board` at `(336, 68)`, 560×560, 8×8 of 70 px, radius 4. Squares are plain grid cells; pieces are 60×60 SVGs (`viewBox 0 0 64 64`). Overlays inside the board, bottom → top:
-
-| z | Layer | Geometry |
-|---|---|---|
-| 0 | square fill | theme light/dark |
-| 1 | state overlay `::before` | full square; last → selected → check → drag-over order of dominance |
-| 2 | piece | 60×60 centered, drop-shadow `0 1.5px 0 rgba(0,0,0,.22)` |
-| 3 | legal dot / capture ring / coordinates | dot 18 px centered; ring 58 px with 6 px border; coord 10 px at right edge |
-| 4 | check badge | 20 px circle, top-left 4 px, `#7c1616`, white border + "!" |
-| 5 | annotation SVG | 560×560 viewBox, circles r=27 stroke 5.5, arrows stroke 9.5 + 25×26 px head; green `--annot`; 0.9/0.86 opacity (preview 0.72/0.70) |
-| 6 | promotion shade | full board, `rgba(8,8,7,.48)` |
-| 7 | promotion column | 70×280 px aligned to destination file; top for White, bottom for Black |
-
-Coordinates are HTML spans on the square, not extra board margin. Promotion column order: Queen, Knight, Rook, Bishop (top-to-bottom), each 70×70 button with a 58 px piece; first button auto-focused. Keyboard cursor uses an inset double ring (focus colour + white inner ring) on the cursor square when the board has `:focus-visible`.
-
-**Right rail** — 312×560, flex column, 4 px gaps.
-
-| Row | Height | Notes |
-|---|---|---|
-| Captured by top / material diff | 24 | Monochrome piece silhouettes 20×20 with −4 px overlap (`--capture-fill`/`--capture-stroke`/`--capture-detail`; light glyphs in Dark, dark ink glyphs in Light) so White- and Black-piece captures stay legible on the rail ground; missing-piece derivation from current preview position vs. start position; "+N" mono 11.5/600 accent only when positive |
-| Top clock | 62 | 38 px mono time at left; 10/600 uppercase meta at right ("1+0 · Bullet", "Final", "Casual") |
-| Top player strip | 26 | 8 px presence dot + bold role ("White"/"Black") + "· You/Opponent" muted |
-| Move panel | flex (312) | See below |
-| Bottom player strip | 26 | Mirrors top with bottom-board colour |
-| Bottom clock | 62 | Mirrors top |
-| Captured by bottom | 24 | Mirrors top material row |
-
-**Vertical budget (rail-relative y):** top material `0..24`; top clock `28..90`; top player strip `94..120`; move panel `124..436`; bottom player strip `440..466`; bottom clock `470..532`; bottom material `536..560` (stage coordinates +68: `604..628`). Fixed rows total 224 px + 6 gaps × 4 px = 248 px, leaving 312 px for the move panel, which is `flex: 1 1 0; min-height: 0`; the rail never exceeds its 560 px box and the bottom material row ends exactly at the rail/stage band bottom, never beyond it. The rail uses `flex: none` on all six fixed rows so long SAN lists, chat, hints, draw banners, rematch asks or two-line reasons only shrink the move-panel body. Material rows are `24 px` high with `20 px` glyphs, leaving 2 px top and bottom inside the row. A worst-case 15-piece capture set occupies 244 px + 7 px margin + `+39` diff inside the 296 px inner row width; `.captures-list` is `flex: 1; min-width: 0; overflow: hidden` so it can never push the rail wider than 312 px.
-
-Clocks: default `--panel`, 3 px transparent top rail; active = `--panel-2` + `--lime` top rail; low (<10 s) = `--low-bg` + `--low-border` top rail + light text and one decimal (`00:04.6`); local = `--:--` and "Casual"; game over = "Final", no active accent. At ≥10 s the display truncates to whole seconds (`01:00`, `00:39`); under 10 s it truncates to tenths (`00:04.6`).
-
-**Move panel** — internal flex column, 312×~312.
-
-- Toolbar 34 px: flip (31×28) + 1 px separator + first / previous / next / last (31×28, 18 px glyphs) + right status ("Live" with accent dot, "Preview 5/33" in accent with info glyph, "White/Black to move" in local games, or "Final").
-- Body flex: move list, hint, empty state, preview, or result.
-- Footer (`padding 6px 8px 7px`, 1 px top border): claim banner 28 px, pending line 22 px, then either action strip or offer banner. Offer-sent banner: 44 px min. Offer-received banner: icon+copy row then 2 equal buttons, ≈81 px total. In preview mode the footer is not rendered.
-- Move rows: flex/grid `30px 1fr 1fr`, height 27 px; move number mono 11.5 right aligned with 8 px right padding; two SAN cells mono 12.5/500, 10 px horizontal padding. Current cell background `--move-current-bg`, text `--move-current-text`, 2 px right cursor in `--move-cursor`; future moves use `--dim`; auto-scroll centers the current cell in the 7 px scrollbar gutter.
-- Start hint: padding 18px 15px 12px; 30 px info circle; two-line copy 13/500–600; green strip 28 px high at the bottom of the body with a fill layer driven by remaining first-move seconds (20 s). Text: "N seconds to play the first move" / "Waiting for White's first move…".
-- Empty moves (fresh local / pending promotion): centered info icon + bold line + helper.
-- Action strip: 3 equal buttons 36 px high, 8 px gap, `--panel-2`, 1 px border; curved takeback, ½ (mono 21), flag. Online takeback is marked muted with a 5 px lock dot and explains itself with a toast when clicked. Local takeback enables only after a move.
-- Result block: 11px 13px 10px padding, centered; optional preview bar; score 22 px mono; italic reason 12 px; rematch area; actions pinned to bottom by `margin-top: auto`. Local actions: "New local game" + "Leave table". Online default: 42 px Rematch primary, 38 px New opponent secondary, 26 px Leave table ghost. Incoming rematch: tinted panel with "Opponent wants a rematch" and equal Decline/Accept buttons + Leave table ghost. Rematch sent: primary becomes non-interactive with spinner + "Waiting for opponent".
-
-### 4.5 Modals, system overlay, toasts
-
-| Layer | Geometry |
+| Element | Geometry |
 |---|---|
-| Modal scrim (`#modal-root`) | inset 0, `rgba(8,8,7,.68)`, grid center, padding 24 |
-| Modal card | width 480 default; 452 `.mid` (host side, join, relay); 430 `.narrow` (confirm); max-height 730; header ~50 px with 16/600 title and 30×30 close; body padding 18, gap 14; footer padding 0 18 18 |
-| Host side cards | 3 columns in a 444 px content width → each ~141×112, 10 px gap |
-| Room code card | well `--bg` with 1 px border; label 10.5/600 uppercase; code 40/600 mono; 36 px copy button |
-| Join code boxes | 6 columns, 8 px gap, each ~64×56 (mid card), mono 24/600 centered, 1.5 px border → lime on focus; inline error below |
-| Confirm dialog | header, body text 13/1.55, actions right-aligned, secondary 36 px + danger 36 px, min-width 96 |
-| System card (`.system-card`) | width 432, padding 24 24 20, centered; 48 px icon circle, 18/600 title, 13/1.56 body, stacked full-width actions with 8 px gap |
-| Toast | bottom 22 px, centered, `#f0ede8` on dark / `#24221f` on light, 12.5/500, padding 8×14, radius 4 |
+| `.home` | fills screen; flex center; padding `0 24px 24px` |
+| Heading "Play" | 30/600; line 33 px; margin `0 0 22px 2px` → y≈273.5..306.5 |
+| Action rows | 360×54 px each, 8 px vertical gaps: y≈328.5..382.5, 390.5..444.5, 452.5..506.5; `--panel`, 1 px `--border`, radius 6; text 15/500 left-aligned, 18 px side padding |
+| Relay line | 18 px below actions; min-height 30; left aligned with 2 px pad; label "Relay" 12 muted + address 12 mono text + 24×24 pencil button. Inline edit: label + input 30 px high (flex, mono 12) + Save (28 px primary) + Cancel (28 px ghost); optional error line 12 px danger-text wraps below |
 
-### 4.6 Settings flyout
+No hero card, watermark, cards, chips, numbered steps, descriptions or marketing copy.
 
-- Anchored right: `top: 52px; right: 0; bottom: 0; width: 336px`; `--panel`, 1 px left border, left-directed shadow; slides in 200 ms from +18 px.
-- Header 49 px: optional 32×32 lime back chevron, 15/600 title, 32×32 close.
-- Scroll body padding 7px 0 18px; home rows 54 px minimum, subpages use 18 px side padding.
-- Home rows: icon well 30×30 (2×2 theme swatch, 24 px king, moon/sun), title 13.5/600, sub 11.5 muted, meta 12 muted at right, chevron 17. Divider 1 px; switch rows 52 px min with 34×18 switch; footer note 11.5.
-- Board page: 3-column grid, 10×9 px gaps; each swatch ~94×66 px (aspect 1.42:1), radius 3, 2 px transparent border → lime when selected; green check disc 17 px at top-right; name 10.5 px under the swatch. 12 presets by default, "Show more" reveals 6 more (18 total); coordinates switch repeated below.
-- Piece set page: two stacked rows (`Papercut`, `Classic`) with an 8-piece preview strip (R N B Q K B N R, 28 px each) and meta row. Selected row becomes solid `--green` with white text and "· Selected".
-- Theme page: two 58 px option rows (`Dark` default, `Light`) with 32 px icon circle, title/sub, check on the selected row.
+### 4.3 Game table (`#screen-game`, stage y=52..800)
+
+Two-column composition centered horizontally **and** vertically in the 748 px area below the top bar. Content width 560 + 24 + 312 = 896; margins 192 each.
+
+| Region | x range | y range | Size |
+|---|---|---|---|
+| Board (`#board`) | 192..752 | 146..706 | 560×560 |
+| Gap | 752..776 | — | 24 |
+| Right rail (`#right-rail`) | 776..1088 | 146..706 | 312×560 |
+| Outer margins | 0..192 and 1088..1280 | 52 above/below content inside 748: top 94, bottom 94 | 192 each side |
+
+CSS: `.game-grid { position:absolute; inset:0; display:grid; grid-template-columns:560px 312px; column-gap:24px; align-items:center; justify-content:center; }` inside the screen area. There is no left rail.
+
+**Right rail** — flex column, 312×560, 12 px gaps.
+
+| Row | Rail-relative y | Height | Content |
+|---|---|---|---|
+| Top player block | 0..82 | 82 | name row 18 px (13/500 muted, 2 px pad) + 4 px gap + clock 60 px |
+| Gap | 82..94 | 12 | — |
+| Move panel | 94..466 | 372 | `--panel`, 1 px border, radius 6; see below |
+| Gap | 466..478 | 12 | — |
+| Bottom player block | 478..560 | 82 | name row 18 px + 4 px gap + clock 60 px |
+
+- **Names:** online = `Opponent` (top) / `You` (bottom) per board orientation; local = colour name (`Black` top / `White` bottom at default white orientation). No presence dots, format label, LIVE/FINAL meta, material/captured rows, info card or chat rail.
+- **Clock:** 312×60, `--panel`, 1 px `--border`, 3 px top accent. Time 40/500 mono at left, 16 px inset. Active = `--lime` top accent (background unchanged). Low (<10 s) = `--low-bg`, `--low-border` top accent, `--low-text`, one decimal (`00:04.6`). Local/untimed = a muted `∞` (Sans 32 px) and no active accent. At ≥10 s display truncates to whole seconds; under 10 s to tenths. No meta text.
+- **Move panel** (312×372):
+  - `.move-controls`: padding `6px 8px 4px`, 34×32 icon buttons, 2 px gaps → row height 42. Online active: flip, first, prev, next, last, draw (`½`), resign (flag) = 7 buttons. Local active inserts takeback after last = 8 buttons. Game over: flip + first/prev/next/last = 5 buttons. Disabled controls use opacity .3 and `aria-disabled`.
+  - `.mp-body`: flex 1, min-height 0.
+    - Move list: padding `2px 8px 8px`; rows 26 px high, columns `28px 1fr 1fr`; number 11 mono muted right-aligned; SAN cells 24 px high, radius 3, 9 px horizontal padding, mono 12.5/500. Current cell uses `--move-current-bg` only (no cursor bar); future cells muted; hover `--hover`.
+    - Start hint (ply 0 online): centered line 14/500, e.g. `You are White · Your move` / `You are Black · Opponent's move`. No icon, no progress strip.
+    - Empty line: centered 13 muted (`White to move` for fresh local; `Promotion` for FEN promotion state).
+    - Preview bar: padding `4px 10px 8px 12px`; counter `5 / 33` mono 11.5 muted; `Return to live` button 26 px high neutral `--raised` with border, 12/500.
+  - `.mp-footer` (active live only, absent when empty): padding `0 8px 8px`, 6 px gap.
+    - Claim draw: full-width 32 px neutral button (`--raised`, 1 px border, 12.5/500), label "Claim draw"; tooltip carries basis (threefold / fifty-move).
+    - Pending: 24 px centered line, 12 muted spinner + `Waiting for opponent…`.
+    - Draw sent: 28 px centered line, 12 muted spinner + `Draw offered…`.
+    - Draw received: 38 px row: title `Draw offered` 12.5/500 + Decline (secondary 30 px) + Accept (primary 30 px).
+  - Result block (game over): optional preview bar at top, then `.result-main` centered vertically with 5 px gap: score 26/600 mono, reason 12.5 muted. Actions block 100% wide, 14 px top margin, 8 px gaps, 38 px buttons: `Rematch` primary, `Leave` secondary. Rematch waiting (held demo) keeps `Rematch` with spinner + `is-disabled`; Leave remains active. Incoming rematch mini-state replaces the two buttons with prompt `Rematch?` 13/500 and a two-column 38 px row: `Decline` secondary, `Accept` primary. No "New opponent" button or ghost links; no analysis button.
+
+### 4.4 Chat popover
+
+- Overlay, not layout: absolute inside `#screen-game`; **x=956..1256, y=60..420** in stage coordinates (top 8 px inside the screen area, right 24 px), 300×360. z-index 35 (above game content, below settings flyout 40, modals 60, system 70).
+- `--panel`, 1 px `--border-strong`, radius 6, shadow `0 16px 40px rgba(0,0,0,.4)`, 140 ms fade. It overlays the right portion of the rail; the board stays fully visible and playable.
+- Header 38 px: title `Chat` 13/600 at 12 px left; 28×28 close X at right (6 px right padding). No divider.
+- Messages: flex 1, overflow-y auto, padding `2px 12px 8px`, 7 px gap; each message is author line (`You`/`Opponent`, 10.5/500 muted) over text 12.5/1.4. Empty message list shows nothing (no helper text).
+- Quick row: 5 equal columns, 4 px gaps, padding `0 8px 6px`; buttons 28 px high, `--raised`, label 10.5/600 (`GG`, `WP`, `TY`, `GTG`, `BYE`), hover `--hover`.
+- Input row: padding `0 8px 8px`, 6 px gap; input 32 px high, `--bg`, 1 px border, placeholder `Message`, 12.5; send button 32×32 neutral `--raised` with send icon.
+
+### 4.5 Modals
+
+- Scrim `#modal-root`: inset 0, `rgba(8,8,7,.64)`, centered, 24 px padding, 160 ms fade.
+- `.modal-card`: **width 400 px** for every dialog, max-height 720, `--panel`, 1 px `--border-strong`, radius 7, shadow `0 24px 56px rgba(0,0,0,.5)`. No header close X: exit is Cancel/Stay/Resign, Escape or backdrop action; focus is trapped while open and restored on close.
+- Header: padding `16px 18px 2px`; title 16/600. Confirm cards use `.modal-card.confirm` with header bottom padding 14 and no body.
+- Body: padding `10px 18px 16px`, 12 px gap; `.modal-line` 13 muted; `.modal-line.error` danger-text.
+- Actions: padding `0 18px 18px`; two equal buttons, 38 px high, 9 px gap; secondary first, primary last; destructive confirm uses `--danger`.
+- **Host side choice:** title `Host a game`; two cards in a `1fr 1fr` grid (177×96 px each, 10 px gap), each with king glyph 40 px + `White`/`Black` 13.5/500. The White glyph uses the normal ivory piece; the Black glyph is drawn dark with a 2.6 px ivory outline (`--stroke:#e9e7e3`, detail `#e9e7e3`) so it stays readable on the dark card. Selected card gets `--raised` fill + 1 px `--selection` border. Actions `Cancel` (secondary) + `Open room` (primary). Creating state disables cards/buttons and replaces the primary label with spinner + `Opening…`. No lead, note, Random option or metadata.
+- **Host error:** title `Relay error`; line `Couldn't open the room.`; actions `Cancel` + `Try again`.
+- **Room code card:** title `Room`; `.room-body` centered (`padding 12px 18px 24px`, 14 px gap): code 40/600 mono with +0.16em tracking and matching left padding, then spinner + `Waiting for opponent…` 13 muted. Actions `Cancel` (secondary) + `Copy` (primary with 15 px copy icon; feedback swaps icon+label to check + `Copied` for 1.7 s). No label above the code, no metadata wells, no descriptions.
+- **Join dialog:** title `Join a game`. Entry: label `Room code` 12.5/500 muted + six inputs in a 6-col grid, 8 px gaps → 54×52 px each, mono 22/600 centered, 1 px `--border-strong`, radius 5; focus border `--selection`. Inline `.field-error` 12.5 danger-text only when needed. Actions `Cancel` + `Join` (primary). Connecting: centered 22 px spinner + `Connecting…` 13 muted; single full-width `Cancel` action; focus rests on card. Error: one error line in place of the boxes — `Room not found.`, `Room is full.`, or `Room has expired.` — actions `Cancel` + `Try again`.
+- **Confirm dialogs:** `Resign?` with `Cancel` + `Resign` (danger); `Leave table?` with `Cancel` + `Leave` (danger). No body copy.
+
+### 4.6 Settings flyout (single panel)
+
+- Anchored right: `x=960..1280, y=52..800` → **320×748**, `--panel`, 1 px left border `--border-strong`, shadow, 180 ms slide from +16 px. No subpages, no intro copy, no helper captions.
+- Header 48 px: 32×32 chevron-left button at left (muted; data-action `settings-back`, focus key `flyout:back`), title `Settings` 15/600, 32×32 close X at right. Back from a highlighted demo section returns the panel to overview (clears highlight); back on overview closes and focuses the gear. Close X always closes.
+- Scroll body: padding `2px 18px 18px`; content width 284.
+- Sections (each `.settings-section` padded 8 px with −8 px horizontal margin, 8 px bottom margin, radius 5; `.is-target` = `--raised` highlight):
+
+| Section | Geometry | Contents |
+|---|---|---|
+| Theme | label 16 px + 8 gap + segmented 38 px (30 px buttons + 3 px padding + 1 px border) | two equal buttons `Dark` / `Light`; active = `--raised` fill + `--selection` border; `aria-pressed`; no icons |
+| Board | label 16 + 8 gap + 4-col grid, 8 px gaps, 5 rows | 18 compact swatches 65×44.8 px (aspect 1.45), radius 4, 2×2 theme quadrants; hover border `--border-strong`; selected 2 px `--selection` border + 16 px check disc (`--selection` fill, `--panel` check). No names under swatches; `aria-label`/`title` carry the theme name. All 18 visible; no Show more. |
+| Pieces | label 16 + 8 gap + row 42 px | two equal 138×42 px options, 8 px gap: 3-piece preview strip (K, Q, N at 20 px, −4 px overlap) + `Papercut` / `Classic` 12.5/500. Active = `--raised` + `--selection` border. |
+| Toggles | 4 px top/2 px bottom padding + two 38 px rows (2 px gap) | `Sound` and `Coordinates` labels 13/400 text left, 36×20 switch right (16 px knob, 2 px inset, 16 px travel; ON track `--text`, knob `--panel`; OFF track `--raised`, knob `--muted`). |
+
+- Header 48 + body ≈553 = ≈601 px, fits the 748 px panel with no scroll; the scroll container remains for small font scaling.
+- Demo mapping: `settings-home` opens the panel with no target highlight; `settings-board`, `settings-pieces`, `settings-theme` open the same panel with the Board / Pieces / Theme section highlighted (`.is-target`). All four IDs remain in the switcher.
+- Every control applies immediately: theme swaps stage tokens; board swatch recolors board variables; pieces swaps piece fills/strokes on board and previews; sound toggles Web Audio; coordinates toggles the 16 board labels and persists.
+- Focus: opening focuses the back chevron; choosing a control restores focus to its stable `data-focus-key` (`theme:dark|light`, `board:<id>`, `pieces:<id>`, `toggle:sound`, `toggle:coordinates`). Escape, gear again, or clicking outside closes; explicit close/Escape returns focus to gear.
+
+### 4.7 System dialogs
+
+- Scrim `#system-root`: inset 0, `rgba(8,8,7,.66)`, centered, 24 px padding, z 70; focus trapped; no icon.
+- Card: **400 px wide**, `--panel`, 1 px `--border-strong`, radius 7, shadow, padding `22px 22px 18px`.
+- Title 17/600, line 13 muted (6 px gap, 18 px below line), actions row with equal 38 px buttons, 9 px gap.
+
+| State | Title | One short line | Actions |
+|---|---|---|---|
+| Connection lost | `Connection lost` | `Can't reach the relay.` | `Reconnect` (primary; busy = disabled spinner + `Reconnecting…`, focus on card) + `Leave` (secondary) |
+| Opponent left | `Opponent left` | `The opponent disconnected.` | `Leave` (primary) + `Wait` (secondary) |
+| Still waiting | `Opponent left` | `Still waiting for the opponent.` | `Leave` (primary, full width) |
+| Relay unreachable | `Relay unreachable` | `Can't reach the relay.` | `Reconnect` (primary) + `Leave` (secondary) |
+
+`Reconnect` succeeds after ~950 ms, clears the overlay, marks relay online, restores focus to the board (game) or first hub action, and toasts `Reconnected.` / `Relay online.`. Leave returns to the hub (dismisses the overlay for `relay-error`).
+
+### 4.8 Toasts
+
+Bottom 22 px, centered, `#f0ede8` with `#1c1b18` text in Dark (inverse in Light), 12.5/500, padding 8×14, radius 4, 180 ms in, auto-dismiss 2.9 s, pointer-events none. Copy is short: `Code copied.`, `Room closed.`, `Relay saved.`, `Draw declined.`, `Rematch declined.`, `Colors swapped.`, `Reconnected.`, `Joined K7M2QX.`, `Copy failed.`
 
 ---
 
-## 5. Component and interaction reference
+## 5. Components and interactions
 
-### 5.1 Board interaction
+### 5.1 Board
 
-**Live-state definition:** the live position is `moveHistory.length`. `viewPly` selects which snapshot is displayed. The board is interactive only when `viewPly === livePly`, the game is active, no promotion overlay/modal/system/settings layer is blocking, and it is the local side to move (local mode) or the user's colour's turn (online).
+Board interaction logic is unchanged from the previous build. Board is interactive only in the live position of an active game, with no blocking promotion/modal/system/settings layer, and when it is the local side to move (local) or the user's colour's turn (online).
 
-- **Click-to-move:** left `pointerdown` clears all annotations. If a piece is selected and the pressed square is a legal destination, the move executes immediately (or opens promotion). Otherwise pressing an own piece selects it: blue overlay on origin, dot/ring on legal destinations, square keyboard cursor moves there. Pressing the same selected piece again (without dragging) deselects. Pressing an empty/opponent square that is not a legal target clears the selection. Clicking a legal destination for a selected piece is handled before any drag starts.
-- **Drag-and-drop:** pressing an own piece also arms a drag. After ≥4 px pointer travel the source piece dims and a 64 px ghost follows the pointer; legal hover target gets a white overlay. Drop on a legal target executes; drop on the origin keeps selection; drop elsewhere deselects and snaps back. Ghost and overlays live above the board (`#drag-layer`, z 55) and use stage-local coordinates so browser scaling is exact.
-- **Promotion:** any pawn move onto the last rank with a promotion flag opens the overlay instead of moving. Four buttons (Q, N, R, B) render in the destination file; the first is focused. Choosing one completes the move; pressing Escape, clicking the shade/outside the column, or clicking the board cancels and returns focus to the board. Promotion while flipped aligns the column to the flipped file and places it at the bottom for Black.
-- **Right-click annotations:** context menu is suppressed. Right `pointerdown` starts a gesture: release on the same square toggles a green circle on that square; release on another square adds a green arrow from origin to target (duplicate arrows are ignored, reverse arrows are separate). Multiple arrows/circles persist; the live preview follows the pointer across squares. Any left `pointerdown` on the board clears all annotations; a move also clears them. Annotations are display-layer only and are allowed in preview and game-over positions.
-- **Flip:** swaps `orientation`; board, coordinates, annotations, clocks, captured rows and player strips all mirror. Selection/legal hints are cleared.
-- **Keyboard:** the board is one focusable grid (`role="grid"`, rows with `display: contents`, 64 `gridcell` children, `aria-activedescendant`). Arrow keys move the cursor in display coordinates; Enter/Space selects, switches selection, moves to a legal target or opens promotion. Escape cancels promotion/selection. Squares are labelled `"e4, White pawn"`, checked king adds `", in check"`, selected adds `", selected"`.
+- **Click-to-move:** left pointerdown clears annotations. If a piece is selected and the pressed square is a legal destination, the move executes (or opens promotion). Otherwise pressing an own piece selects it (blue square, legal dots/rings, keyboard cursor); pressing the same selected piece without dragging deselects; pressing an invalid square deselects.
+- **Drag-and-drop:** pressing an own piece arms a drag. After ≥4 px the source dims and a 64 px ghost follows the pointer; a legal hover target gets a white overlay. Drop on a legal target executes; drop on origin keeps selection; drop elsewhere deselects. `#drag-layer` covers the full stage using `top:-52px`; coordinates use stage-local scaling.
+- **Promotion:** pawn moves onto the last rank open a 70×280 px overlay column aligned to the destination file (top for White, bottom for Black), buttons Q, N, R, B at 70×70, first focused. Choosing completes the move; Escape, clicking the shade/board, or clicking a non-column area cancels and refocuses the board.
+- **Right-click annotations:** context menu suppressed. Right press/release on one square toggles a green circle; right drag to another square adds a green arrow (duplicates ignored; no reverse dedupe); preview follows pointer across squares. Any left pointerdown on the board clears all annotations; any human move clears them. Annotations are allowed in preview and game-over positions. Rendering: circles r=27 stroke 5.5; arrows stroke 9.5, head 25 long × 26 wide; `--annot` green at 0.9/0.86 opacity (preview 0.72/0.70).
+- **Flip:** swaps orientation; board, coordinates, annotations and the rail's top/bottom player blocks/clocks mirror. Selection/legal hints clear.
+- **Keyboard:** `#board` is a focusable `role="grid"` (rows `display:contents`, 64 `gridcell` children, `aria-activedescendant`). Arrow keys move the display cursor; Enter/Space selects/switches/moves/opens promotion. Escape cancels promotion/selection. Square labels include square, colour, piece, check, selected. The board is rebuilt on selection/cursor moves while the outer `#board` keeps focus.
 
-### 5.2 History navigation / preview
+### 5.2 History preview / Return to live
 
-- Four toolbar buttons plus direct move-cell buttons jump to any ply: first (0), previous (−1), next (+1), last (live). Disabled controls carry `aria-disabled="true"` and reduced opacity.
-- Moving away from live enters **preview mode**: board and captured rows show that ply's snapshot; current move cell highlights that ply; future SAN cells dim; the move panel shows "Viewing move X of Y" with a green-tinted "Return to live" button; the footer actions are hidden. The live clock keeps running.
-- Incoming live moves while previewing update the move list/live cache without changing `viewPly`; "Return to live" jumps to the newest ply and returns focus to the board.
-- If the game ends while previewing, the result block keeps the preview bar above the score; navigation still works and the board remains non-interactive.
-- Snapshots are stored per ply (board array, side to move, last move, check square) in the prototype; in raylib, re-simulate up to `viewPly` from the initial position or keep a snapshot ring.
+- Move controls first/prev/next/last and every move-cell (SAN buttons) jump to a ply. Current move cell uses subtle `--move-current-bg` only.
+- Away from live: board, last-move highlight, check badge and current cell follow `viewPly`; move cells after `viewPly` are muted; body shows preview bar (`viewPly / total` + `Return to live`) above the move list; footer actions are hidden; draw/resign/takeback controls become `is-disabled` and all their handlers guard `isLive()`; flip and history controls stay active.
+- Live clocks keep running in preview. Incoming live moves update history/livePly without changing `viewPly`; returning live jumps to newest ply and focuses the board.
+- In game over, the same preview bar appears above score/reason inside the result block; history controls remain the only move-control icons; `Return to live` restores the final position.
+- Snapshots: board array, side to move, last move, check square per ply. Raylib can re-simulate from initial FEN + move list instead.
 
-### 5.3 Clocks, capture/material, and timing
+### 5.3 Clocks and start hint
 
-- Online games are 1+0 casual bullet, 60 s each, no increment. Only the side to move ticks. Clocks pause while the prototype's settings flyout, resign/leave confirmation, or system overlay is open; in the raylib online client clocks follow the host protocol (see §8.2) and should not pause for local overlays.
-- Low-time state begins at `< 10 s`, switches to one decimal and deep red. At 0 the opponent wins by timeout (`0-1` / `1-0`, reason `"White ran out of time • Black is victorious"`). Timeout is suppressed once a result exists.
-- First-move hint timer is a separate 20 s countdown, shown only at ply 0 of a fresh online game. When it reaches 0 the strip reads "Make your first move"; it does not abort the game in the prototype.
-- Captured lists and material differential are derived from the **previewed** position relative to the game's starting counts (works for FEN-loaded games too). Missing opposing pieces are grouped Q, R, B, N, P; the side with more captured value shows `+N` in mono accent.
+- Online 1+0 casual bullet: 60 s each, no increment; only side to move ticks. Prototype pauses on `G.freeze` (held demo snapshots), settings flyout, resign/leave confirm, or any system dialog; the raylib online client follows host clock events instead.
+- `<10 s` switches to one decimal and deep red. At 0 the opponent wins by timeout (`0-1`/`1-0`, reason `"White ran out of time"`/`"Black ran out of time"`). Timeout suppressed once result exists.
+- Start hint is one centered line only at ply 0 of a fresh online game: `You are White · Your move` or `You are Black · Opponent's move`. It disappears once the first move exists. No first-move progress strip or timer.
+- Player names: `Opponent`/`You` online; `White`/`Black` local, ordered by board orientation. No material/captured computations are displayed anywhere.
 
-### 5.4 Draw flows
+### 5.4 Draws, resignation, rematch, leave
 
-- **Offer (online):** ½ button → `drawOffer = "sent"`. Footer action strip is replaced by a "Draw offer sent / Waiting for opponent to respond…" banner. In normal flow the scripted opponent declines after 1.5 s, a toast says "Opponent declined the draw offer.", and the action strip returns. Demo state `game-draw-sent` holds the waiting view.
-- **Incoming offer:** `drawOffer = "received"` renders "Opponent offers a draw" with Decline and Accept buttons. Accept ends the game `½–½`, reason "Draw agreed • Game drawn". Decline clears the offer, returns the action strip and shows the toast "Draw declined." Demo state `game-draw-received`.
-- **Claim draw:** when the engine reports threefold repetition or half-move clock ≥ 100, a 28 px banner appears above the action strip: `½` + "Threefold repetition" or "Fifty-move rule" + right-aligned "Claim draw". Clicking it ends the game `½–½` with "Draw claimed • Threefold repetition" (or "Fifty-move rule"). Demo state `game-claim` repeats the knight shuffle four times (`Nf3 Nf6 Ng1 Ng8` ×2) and is genuinely claimable from the move history.
-- **Local table:** ½ immediately agrees a draw ("Draw agreed • Game drawn"); claim banner appears if the local position qualifies. Local games never show "offer sent".
+- **Offer (online):** ½ control sets `drawOffer="sent"`, footer shows spinner + `Draw offered…`; scripted opponent declines after 1.5 s → footer clears and toast `Draw declined.` Demo `game-draw-sent` holds the offered state.
+- **Incoming:** `drawOffer="received"` shows `Draw offered` + Decline/Accept. Decline clears the banner and toasts `Draw declined.` Accept ends `½–½`, reason `Draw agreed`. Demo `game-draw-received`.
+- **Claim:** when the engine reports threefold repetition or half-move clock ≥100, footer shows neutral `Claim draw` button; clicking ends `½–½` with the short reason `Threefold repetition` or `Fifty-move rule`. Demo `game-claim` repeats `Nf3 Nf6 Ng1 Ng8` twice and is genuinely claimable.
+- **Local:** ½ immediately agrees a draw (`Draw agreed`); Claim draw appears if the local position qualifies.
+- **Resign:** flag opens `Resign?` confirm (Cancel focused). Confirm ends the game: score `0-1`/`1-0`, reason `White resigned`/`Black resigned`; focus moves to Rematch. Local resigns side to move.
+- **Game over:** score, short reason, `Rematch` primary + `Leave` secondary (or `Rematch?` + Decline/Accept incoming). No `New opponent`, no analysis, no history details.
+- **Rematch offer:** primary shows spinner + `Rematch` disabled; after 1.45 s scripted opponent accepts (held in `over-rematch-wait`). Accept starts fresh 1+0 in same room with colours swapped, clocks 01:00, board oriented to new colour, chat/annotations cleared, toast `Colors swapped.` If user is now Black, hint shows `You are Black · Opponent's move` and scripted White opening arrives after 1.1 s.
+- **Incoming rematch (`over-rematch-in`):** `Rematch?` prompt + Decline/Accept. Decline returns default Rematch/Leave actions and toasts `Rematch declined.` Accept swaps colours.
+- **Leave:** game-over `Leave` returns to hub, focuses Local table. Brand click / `requestLeave` during an active game (or local game with moves) opens `Leave table?` confirm; local fresh 0-move game leaves directly. Local rematch (`Rematch`) starts a fresh local table. Leaving discards the table; no resume-last-game feature is implied.
 
-### 5.5 Resignation, rematch, leave, return
+### 5.5 Chat popover
 
-- **Resign:** flag button opens the confirm dialog (default focus "Keep playing"). Copy: "Resign this game? Your opponent will be awarded the win. This can't be undone." Online resigns the user's colour; local resigns the side to move (title "Resign for White/Black?"). Confirm ends the game with `"<Side> resigned • <Other> is victorious"` and focuses Rematch in the result block.
-- **Game-over panel:** score, italic reason, actions as in §4.4. No analysis-board button.
-- **Rematch offer (online):** primary becomes disabled with spinner + "Waiting for opponent"; after 1.45 s the scripted opponent accepts (held in demo state `over-rematch-wait`). Accept starts a fresh 1+0 game in the same room with **colours swapped**, clocks reset to 01:00, board orientation set to the new user colour, chat and annotations cleared, and a toast "Rematch on — colors swapped. You play White/Black." If the user is now Black, the start hint shows "Opponent moves first" and the scripted White opening arrives after 1.1 s.
-- **Incoming rematch:** demo `over-rematch-in` shows "Opponent wants a rematch" with Decline / Accept and Leave table. Decline returns the normal result actions and toasts "Rematch declined." Accept performs the same swap.
-- **New opponent:** closes the game, returns to the Play hub and immediately opens Host → side choice (so a host can create a new room). Focus lands on the selected White side option.
-- **Leave table:** from a game-over result returns to Play hub with focus on Local table. From an in-progress game, the Play nav / Local nav ask for confirmation first ("Leave this table?"); local games with no moves leave without confirmation. In-progress local games use "Leave local table?" / "Start a new local table?" copy.
-- **Return:** "Return to live" returns from a history preview. Leaving discards the table; a new table is started from Play or Local. No hidden "resume last online game" feature is implied.
+- Available in online games only (hidden in Home and local games). The top-bar chat button toggles `S.chatPopoverOpen`; opening closes settings if open, renders the overlay and focuses the input; closing via X, chat button, or Escape returns focus to the chat button.
+- `game-chat` demo is the only demo that opens the popover by default; all other game states start closed. It never occupies board/rail layout; board remains interactive with the popover open. Opening settings closes the popover; modals/system dialogs layer above it.
+- Quick presets and mapped texts: `GG → Good game!`, `WP → Well played!`, `TY → Thank you!`, `GTG → Good game, gotta go!`, `BYE → Bye!`. Free text trimmed/collapsed to ≤160 chars. Enter or send appends a message (author line + text), clears draft, scrolls to newest, plays notify sound; empty/whitespace ignored. No empty-state copy.
+- First quick message per game triggers one scripted opponent reply after ~0.95 s (GG→Good game!, TY→You too!, WP→Thanks!, GTG→GG, take care!, BYE→Bye!). Free text gets no automatic reply. Draft and input focus survive opponent moves/replies and scripted chat replies.
+- Chat author labels are muted (no green), message text uses `--text`.
 
-### 5.6 Chat (prototype addition; backend not yet implemented)
+### 5.6 Relay inline editing
 
-- Online chat card header switch toggles chat on/off (`role="switch"`). Off: messages replaced by "Chat is turned off…", quick buttons and input disabled.
-- Quick-chat presets: `GG → "Good game!"`, `WP → "Well played!"`, `TY → "Thank you!"`, `GTG → "Good game, gotta go!"`, `BYE → "Bye!"`. Free text up to 160 characters, trimmed and whitespace-collapsed. Enter or the send button appends a message, clears the draft, scrolls to the newest message and plays a soft notification tone. Empty messages are ignored.
-- Messages show a small author line (`You` in accent, `Opponent` in muted) above the text (plain lines, no bubbles).
-- The first quick message in a game triggers one scripted opponent reply after ~0.95 s (e.g., GG → "Good game!", TY → "You too!", WP → "Thanks!", GTG → "GG, take care!", BYE → "Bye!"). Free text gets no automatic reply. Draft text and focus survive re-renders caused by incoming moves/replies.
-- Local games show a static "One board, two players." note instead of chat.
+Home hub shows `Relay 127.0.0.1:4747` + pencil. Pencil enters inline edit **in place**: input (30 px, mono 12), Save (primary, 28 px), Cancel (ghost, 28 px); Enter saves, Escape/ Cancel returns to view and focuses the pencil. Validation: non-empty `host:port`, host `[A-Za-z0-9][A-Za-z0-9.-]*`, port 1–65535. Errors are short inline lines: `Enter host:port.`, `Use host:port.`, `Invalid port.`; invalid save keeps edit open, marks input, focuses it. Valid save updates `S.relayAddress`, marks relay online, persists `chess.settings.v2`, toasts `Relay saved.` and focuses the pencil. No relay modal, copy control or explanatory text. `sys-relay-error` Leave/Reconnect and host error Try again are the recovery paths inside flows.
 
-### 5.7 Relay address, host flow, join flow
+### 5.7 Host and Join flows
 
-**Relay modal:** title "Relay address", lead "Both players connect to this relay to create or join private rooms.", label "Host and port", input prefilled from settings, placeholder `127.0.0.1:4747`, helper "Default: 127.0.0.1:4747. Stored locally on this computer." Enter saves. Validation: non-empty `host:port` where host matches `[A-Za-z0-9][A-Za-z0-9.-]*` and port is 1–65535. Invalid values keep the modal open, mark the input, show an inline error with alert icon and explanatory remedy, and focus the input. Save updates the top bar chip, Play relay card, persisted settings and toasts "Relay address saved." The default address is a **placeholder**, not a live service.
+**Host:** Home → `Host a game` modal with two side cards (`White` default, `Black`), `Cancel` + `Open room`; selecting updates `aria-checked`, selected style and focus. `Open room` disables cards/buttons with `Opening…` for 720 ms; focus rests on the card to avoid accidental activation. If relay offline → `Relay error` (`Couldn't open the room.`) with Cancel/Try again. Retry re-enters creating for 780 ms, marks relay online, then opens the room. Room: `K7M2QX` in 40 px mono, `Waiting for opponent…`, Cancel/Copy. Copy uses clipboard API + legacy fallback; success toasts `Code copied.` and swaps to check + `Copied` for 1.7 s; failure toasts `Copy failed.`. Cancel closes, clears timers, syncs demo to `play`, toasts `Room closed.` and restores focus to the Host trigger. Waiting is held until a relay join event/demo switch.
 
-**Host flow:**
+**Join:** Home → `Join a game` modal with label `Room code`, six 54×52 inputs. Typing alphanumeric uppercases and advances/selects next; non-alphanumerics dropped; Backspace on empty clears/focuses previous; arrows move; paste fills from current box (or from 0 for six chars) and focuses first empty/last. Blur validation on incomplete non-empty code shows `Enter all 6 characters.`; Join/Enter with missing chars shows the same, marks empty inputs and focuses first empty. Cancel closes. `Join` (or Enter) with six chars shows `Connecting…` + spinner (focus on card; Cancel active) for 950 ms.
 
-1. **Choose side** modal (title "Host a game", width 452): lead copy; three radio-style cards — White ("First move", white king piece), Random ("Decided on open", shuffle glyph), Black ("Second move", black king piece). Selected card gets `--green-soft`, 1 px lime border plus inset ring and a green check disc; `role="radiogroup"`/`role="radio"` with `aria-checked`. Note: "Random is decided when the room opens. The host's game is authoritative." Footer Cancel ghost + Create room primary.
-2. **Creating:** pressed card disabled, primary disabled with spinner "Opening room…", focus on modal card (not on a button) to prevent accidental cancel by a second Enter; lasts ~720 ms. If relay is offline → error step.
-3. **Room ready** (waiting): **Room code** label + `K7M2QX` in 40 px mono with wide tracking; hint "Share this code with your opponent. The game starts when they join."; Copy code primary button (clipboard API with legacy fallback; success changes icon/label to "Copied!" for 1.7 s and toasts "Room code K7M2QX copied."; failure toasts manual-copy guidance). Two meta wells: "Your side" (You play White/Black; Random resolves to White in the prototype) and "Relay" (`host:port`, mono). Spinner line "Waiting for opponent…" with `role="status"`. Footer single secondary "Cancel room" → closes the modal, clears timers, restores focus to the Host trigger and toasts "Room K7M2QX closed." Waiting is held until a relay join event or a demo-state change.
-4. **Relay error:** red-tinted panel with alert icon, title "Couldn't reach the relay", body naming the code and address and telling the user to check the relay. Actions: Try again primary (re-enters creating, 780 ms, then succeeds, marks relay online and moves to Room ready), Change relay address secondary (switches to the relay modal), Cancel ghost.
-
-**Join flow:** modal "Join with code" (width 452) with lead copy, label "Room code", six segmented inputs (56 px high, mono 24/600 uppercase). Typing an alphanumeric advances and selects the next box; letters are uppercased; non-alphanumerics are rejected; Backspace on an empty box clears/focuses the previous; arrows move; paste fills from the box (or from the start when six characters are pasted) and focuses the first empty/last box. Blur validation: if at least one character exists and the code is incomplete, the inline error "Enter all 6 characters." appears under the group. Join (or Enter) with missing characters behaves the same, marks empty boxes, shows the alert icon and focuses the first empty box. Cancel ghost closes.
-
-| Code entered | Connecting result |
+| Code | Result |
 |---|---|
-| Not complete | Inline validation error, stays in entry |
-| `K7M2QX` | 950 ms "Connecting to room K7M2QX" (spinner, relay address line, Cancel) → game table as **Black**, room `K7M2QX`, start-of-game hint "You play the Black pieces / Opponent moves first." Chat seeds one opponent message: "Welcome — good luck!" Toast "Joined room K7M2QX. You play Black." |
-| `FULL42` | Error state: "Room is full" — "Room FULL42 already has two players. Ask the host for a new room code." |
-| `GONE99` | Error state: "Room code expired" — "Room GONE99 is no longer open. Ask the host to create a new room." |
-| Any other six characters (e.g., `Q4T9ZP`) | Error state: "Room not found" — "We couldn't find a room with code … Check the six characters and try again." |
+| `K7M2QX` | Game table as Black, room tag `K7M2QX`, hint `You are Black · Opponent's move`, one seeded opponent chat message `Good luck.`, toast `Joined K7M2QX.`, scripted White opening after 1.1 s |
+| `FULL42` | Error line `Room is full.` |
+| `GONE99` | Error line `Room has expired.` |
+| Any other six characters (e.g. `Q4T9ZP`) | Error line `Room not found.` |
 
-Connecting state: spinner 26 px, title "Connecting to room CODE", body "Asking the relay at <address> to pair this client with the host.", Cancel secondary; focus sits on the modal card during connecting, so a double Enter cannot abort by accident. Cancel returns to entry with the code preserved and Join focused. Error state: six disabled boxes showing the code, error panel (alert icon, title, body), buttons Back to Play (ghost/secondary) and Try another code (primary, default focus; clears boxes and returns to entry).
+Error state: title remains `Join a game`, single error line, Cancel (closes) + Try again (primary, focuses; clears boxes to entry). Cancel during connecting returns to entry with code preserved and Join focused. No hint paragraphs, no metadata, no error icons.
 
-### 5.8 Settings flyout behavior
+### 5.8 Demo-state bar (outside the stage)
 
-- Gear toggles the flyout. Opening: page = overview, first row (or close if empty) is focused. Closing paths: close X, Escape, gear again, or any click outside the flyout (board click closes without moving; chat-input click refocuses the input after closing; other action clicks continue to their action). Focus returns to the gear on explicit close/Escape.
-- Selecting a setting re-renders and restores focus to the equivalent control via stable `data-focus-key` anchors; Back returns to overview and focuses the row for the page just left.
-- Every option applies immediately: board theme recolors the live board and previews; piece set swaps the SVG finish on board, captured pieces, promotion overlay and previews; theme swaps stage tokens (surface, text, flyout, modals, toasts), never board colours; sound toggles Web Audio feedback; coordinates add/remove the 10 px labels on the board and persists.
-- "Show more" toggles 12 ↔ 18 board presets and updates `aria-expanded` and the button label "Show more"/"Show fewer".
-- The selected states are conveyed by green fill/border, check disc/icon and `aria-pressed`/`aria-checked`, not color alone.
-
-### 5.9 Connection and relay states
-
-| State | Trigger / demo | Copy and actions |
-|---|---|---|
-| Connection lost | `sys-disconnect` | Title "Connection lost"; body names relay address and says clock is paused. Reconnect primary (spinner "Reconnecting…" 950 ms, focus on card; on success relay online, overlay closes, game unfreezes, toast "Reconnected — game resumed.", focus board) + Leave table secondary. |
-| Opponent left | `sys-opponent-left` | Title "Opponent left the table"; body "The relay lost your opponent's connection. The game is paused until they come back." Leave table primary + Keep waiting secondary. Opponent's presence dot turns amber. |
-| Waiting for opponent | Keep waiting | Title "Waiting for opponent"; spinner icon; body "The game is paused. It resumes as soon as your opponent reconnects to the relay." Leave table primary. |
-| Relay unreachable | `sys-relay-error` (home behind is offline) | Title "Relay unreachable"; body names address and offers checking/changing it. Try again primary → updating spinner → success clears overlay, sets relay online, toasts "Relay is reachable again.", focus Local table. Change relay address secondary → opens relay modal. Cancel ghost dismisses. Top bar chip and Play relay card show Offline until reconnect. |
-| Host relay error | `host-error` / host flow when relay offline | Inside Host modal; see §5.7. |
-
-System overlays use a dimmed full-stage scrim and a 432 px centered card. Focus is moved into the dialog; Tab/Shift+Tab cycle inside while a modal or system overlay is open. Escape dismisses relay-error (cancel), confirmations, host/join/relay modals, and cancels promotion, but does not dismiss disconnect/opponent-left dialogs.
-
----
-
-## 6. State model and transitions
-
-### 6.1 High-level state
-
-```
-S.screen        "home" | "game"
-G.mode          "online" | "local"
-G.userColor     "w" | "b" (online) | null (local)
-G.orientation   bottom colour: "w" | "b"
-G.viewPly       0..livePly  (livePly = engine.moveHistory.length)
-G.result        null | { base, score, winner, reason }
-G.drawOffer     null | "sent" | "received"
-G.rematch       null | "sent" | "received"
-G.pending       bool (online: move sent / waiting for opponent's reply)
-G.promotion     null | { from, to, color }
-G.selected      null | square index
-G.legalMoves    Move[] for the selected square
-G.annotations   [{type:"circle", sq} | {type:"arrow", from, to}]
-G.clocks        { w: seconds, b: seconds }
-G.freeze        bool (pauses prototype clock/scripts; set by held demo snapshots)
-G.showStartHint bool, G.firstMoveLeft 0..20
-G.chatOpen      bool, G.chat [{who:"you"|"opponent", text}]
-S.settingsOpen, S.settingsPage "home"|"board"|"pieces"|"theme", S.showAllBoards
-S.modal         null | "host" | "join" | "relay" | "resign" | "leave"
-S.host          {step:"side"|"creating"|"waiting"|"error", side:"white"|"random"|"black", code}
-S.join          {code[6], status:"entry"|"connecting"|"error", errorType, inlineError}
-S.system        null | {type:"disconnected"|"opponent-left"|"opponent-waiting"|"relay-error", busy}
-S.relayAddress, S.relayOnline, S.relayDraft, S.relayError
-S.theme "dark"|"light", S.boardTheme, S.pieceSet, S.sound, S.coordinates
-```
-
-### 6.2 Game phases
-
-```
-                 ┌──────────── result exists (frozen board, result block) ────────────┐
-                 │                                                                      │
-start game ──▶ ACTIVE (live) ──move──▶ ACTIVE (pending) ──scripted reply──▶ ACTIVE (live)
-                 │  ▲                      │
-                 │  └── opponent timer ───┘
-                 ├─ nav first/prev/goto ─▶ PREVIEW (viewPly < livePly; board read-only; live clock continues)
-                 │        └─ next/last/Return to live ─▶ ACTIVE (live)
-                 ├─ ½ offer ─▶ OFFER_SENT (footer banner; scripted decline → ACTIVE)
-                 ├─ incoming offer ─▶ OFFER_RECEIVED (Accept → result; Decline → ACTIVE)
-                 ├─ claim banner ─▶ result (Draw claimed)
-                 ├─ flag ─▶ confirm resign ─▶ result (Resignation)
-                 ├─ timeout ─▶ result (Timeout)
-                 ├─ checkmate/stalemate/insufficient material ─▶ result
-                 ├─ disconnect ─▶ SYSTEM overlay (clock paused; Reconnect → previous live/preview state)
-                 └─ opponent left ─▶ SYSTEM overlay (Keep waiting → waiting; Leave → Home)
-result ──▶ rematch sent / rematch received / accepted (new game, swapped colours) / New opponent (Home + Host modal) / Leave (Home)
-```
-
-Legal move generation, SAN, check/mate/stalemate, insufficient material, repetition count and draw claim are local in the prototype. In production the host is authoritative and the guest mirrors validated events.
-
-### 6.3 Demo-state switcher (outside the stage)
-
-`#demo-bar` is a 34 px dark pill above the stage: "DEMO STATE" label, previous/next icon buttons, and a grouped `<select>` (36 states). Selecting a demo resets transient state, cancels all timers, closes modals/settings/system overlays, clears toasts, then constructs the real state used by the flows — never a static screenshot. User visual preferences (theme, board, pieces, sound, coordinates, relay address) are preserved across demo switches; relay status resets to online unless the demo is `sys-relay-error`.
+`#demo-bar` is the same 34 px dark pill above the stage: label `Demo state`, previous/next buttons, grouped `<select>` with the same **36 states**. Selecting a demo resets transient state, cancels timers, closes modal/settings/system/chat/relay editing, clears toasts, then builds the real state used by the flows. User visual preferences (theme, board, piece set, sound, coordinates, relay address) are preserved across demo switches; relay status resets to online except `sys-relay-error`. Held states set `G.freeze=true` (clocks/scripts paused); a real user move in a held game unfreezes and continues.
 
 | Group | IDs, in order |
 |---|---|
@@ -485,46 +374,89 @@ Legal move generation, SAN, check/mate/stalemate, insufficient material, repetit
 | Game over | `over-mate`, `over-resign`, `over-timeout`, `over-draw`, `over-rematch-wait`, `over-rematch-in` |
 | Connection & relay | `sys-disconnect`, `sys-opponent-left`, `sys-relay-error` |
 
-What each demo constructs:
-
-| ID | Screen and state |
+| ID | Constructed state |
 |---|---|
-| `play` | Home; relay online; default settings. |
-| `host-side` / `host-waiting` / `host-error` | Home dimmed by Host modal at side choice (White selected), Room ready with `K7M2QX`, or Relay error. |
-| `join-code` / `join-connecting` / `join-notfound` / `join-full` / `join-expired` | Home + Join modal: empty entry, connecting `K7M2QX`, or error with codes `Q4T9ZP`, `FULL42`, `GONE99`. |
-| `local-fresh` | Fresh Local table: untimed `--:--` clocks, empty move panel "White to move", takeback muted until the first move. |
-| `local-active` | Local table after `1.e4 e5 2.Nf3 Nc6 3.Bb5 a6`; untimed clocks; takeback active; chat replaced by local note. |
-| `game-start` | Fresh online game, user White, 01:00 each, hint at 20 s, live scripted opponent enabled. |
-| `game-active` | Opera Game after 14…Qe6, user White to move, clocks 00:47 / 00:39 (39.2 s), seeded chat, clocks running. |
-| `game-selected` | Same position, Bishop g5 selected, legal dots/capture ring shown, clock/freeze held. |
-| `game-pending` | Same position + `15.Bxd7+`, user clock 46.2 s, Black to move, Black in check, "Move sent — waiting for opponent", held. |
-| `game-low` | Midgame with White clock 7.4 s, running; turns red with tenths and can flag naturally. |
-| `game-check` | Opera Game after `11.Bxb5+`, Black king e8 checked, held; view at ply 21. |
-| `game-promotion` | FEN `1r5k/P4ppp/8/8/8/8/6PP/1R4K1 w - - 0 42`, clocks 42.0 / 39.5, promotion overlay open for a7–a8; White to choose. |
+| `play` | Hub with three action rows, relay line, coordinates off, dark theme, relay online. |
+| `host-side` / `host-waiting` / `host-error` | Hub dimmed by Host side choice (White selected), Room `K7M2QX` waiting, or Relay error (`Couldn't open the room.`). |
+| `join-code` / `join-connecting` / `join-notfound` / `join-full` / `join-expired` | Hub + Join dialog: empty entry, Connecting…, or error line for codes `Q4T9ZP`, `FULL42`, `GONE99`. |
+| `local-fresh` / `local-active` | Local table: fresh (empty line `White to move`, takeback disabled, chat hidden) or after `1.e4 e5 2.Nf3 Nc6 3.Bb5 a6` (takeback enabled, current 3.Bb5 highlighted). Both clocks show muted `∞` (untimed); names Black top / White bottom. |
+| `game-start` | Fresh online game, user White, 01:00 each, hint `You are White · Your move`, scripted opponent enabled. |
+| `game-active` | Opera Game after 14…Qe6, White to move, clocks 00:47 / 00:39 (47 s / 39.2 s), clocks running; rail names Opponent/You; 7 controls. |
+| `game-selected` | Same position, Bishop g5 selected, legal dots/capture ring, clock frozen. |
+| `game-pending` | Same position + `15.Bxd7+`, clocks 46.2 / 39.2, Black to move and in check, status line `Waiting for opponent…`, held. |
+| `game-low` | Midgame with White 7.4 s, running; red clock + tenths; can flag naturally. |
+| `game-check` | Opera Game after `11.Bxb5+`, checks e8, held; 21 plies. |
+| `game-promotion` | FEN `1r5k/P4ppp/8/8/8/8/6PP/1R4K1 w - - 0 42`, clocks 42 / 39.5, promotion column open for a7–a8, frozen; body shows `Promotion`. |
 | `game-annotations` | Midgame + arrows b5→d7, d1→d8, b3→b8 and circles d7, f6; held. |
-| `game-draw-sent` / `game-draw-received` | Midgame + draw banner sent / incoming offer. Held. |
-| `game-claim` | Fresh game after `1.Nf3 Nf6 2.Ng1 Ng8 3.Nf3 Nf6 4.Ng1 Ng8`; threefold claim banner available. Held. |
-| `game-chat` | Midgame with three messages; chat active. Held. |
-| `settings-home` / `-board` / `-pieces` / `-theme` | Midgame behind the open flyout at the named page; clock paused. |
-| `over-mate` | Full Opera Game to `17.Rd8#`; result `1-0`, "Checkmate • White is victorious", clocks 45.2 / 38.6, held. |
-| `over-resign` | Midgame result `0-1`, "White resigned • Black is victorious". |
-| `over-timeout` | Midgame result `0-1`, "White ran out of time • Black is victorious", White clock 00:00.0 low-red. |
-| `over-draw` | Midgame result `½–½`, "Draw agreed • Game drawn". |
-| `over-rematch-wait` / `over-rematch-in` | Checkmate result with rematch sent (disabled spinner) or incoming ask (Decline / Accept). Held. |
-| `sys-disconnect` / `sys-opponent-left` | Midgame + respective system dialog, held. |
-| `sys-relay-error` | Home with relay offline + Relay unreachable dialog. |
+| `game-draw-sent` / `game-draw-received` | Midgame + `Draw offered…` line / `Draw offered` banner with Decline/Accept; held. |
+| `game-claim` | Fresh game after `Nf3 Nf6 Ng1 Ng8` ×2; neutral `Claim draw` button available; held. |
+| `game-chat` | Midgame + chat popover open with three seeded messages; held; top-bar chat active. |
+| `settings-home` / `-board` / `-pieces` / `-theme` | Midgame behind single-panel settings; no highlight / Board / Pieces / Theme section highlighted (`.is-target`); clock paused. |
+| `over-mate` | Full Opera Game to `17.Rd8#`; result `1-0`, `Checkmate`, clocks 00:45 / 00:38, 5 history icons, Rematch + Leave. |
+| `over-resign` | Midgame result `0-1`, `White resigned`. |
+| `over-timeout` | Midgame result `0-1`, `White ran out of time`, White clock `00:00.0` low-red. |
+| `over-draw` | Midgame result `½–½`, `Draw agreed`. |
+| `over-rematch-wait` / `over-rematch-in` | Checkmate result with Rematch disabled+spinner (Leave active) or `Rematch?` with Decline/Accept. Held. |
+| `sys-disconnect` / `sys-opponent-left` | Midgame behind respective system dialog; clocks paused. |
+| `sys-relay-error` | Hub behind `Relay unreachable` dialog; relay offline until Reconnect or Leave. |
 
-Held states set `G.freeze = true` so clocks and scripted responses wait for review. A real user move in a held game unfreezes it and continues the normal flow.
-
-Flow transitions keep the switcher in sync with the nearest matching state via a small `syncDemoTag` helper (e.g., Host create → `host-waiting`, Join submit → `join-connecting` then `join-*`, successful join/rematch → `game-start`, game end → matching `over-*` when the user is White, leaving to Play → `play`). This keeps the select label meaningful when the reviewer drives the flows by clicking; it never alters the state machine.
+Flow transitions keep the switcher on the nearest matching state via `syncDemoTag` (Host create → `host-waiting`, Join submit → `join-connecting` → `join-*`, join/rematch success → `game-start`, game end → matching `over-*` when user is White, Leave/close → `play`). It never changes behavior.
 
 ---
 
-## 7. Content, sample data and assets
+## 6. State model
 
-### 7.1 Sample game — Opera Game (Paris Opera House, 1858)
+```
+S.screen          "home" | "game"
+S.demo            one of 36 demo IDs
+S.theme           "dark" | "light"
+S.boardTheme      board preset ID
+S.pieceSet        "papercut" | "classic"
+S.sound           bool (settings only)
+S.coordinates     bool (default false; settings only)
+S.relayAddress    "host:port" (default placeholder 127.0.0.1:4747)
+S.relayOnline     bool
+S.relayEditing    bool; S.relayDraft; S.relayError
+S.settingsOpen    bool; S.settingsPage "home"|"board"|"pieces"|"theme" (highlight target)
+S.modal           null | "host" | "join" | "resign" | "leave"
+S.confirm         null | { kind, next }
+S.host            { step:"side"|"creating"|"waiting"|"error", side:"white"|"black", code }
+S.join            { code[6], status:"entry"|"connecting"|"error", errorType:"not-found"|"full"|"expired", inlineError }
+S.system          null | { type:"disconnected"|"opponent-left"|"opponent-waiting"|"relay-error", busy }
+S.chatPopoverOpen bool; S.chatDraft
+S._scale          stage fit factor (browser only)
 
-White: Paul Morphy. Black: Duke Karl & Count Isouard. Result 1-0.
+G.mode            "online" | "local"
+G.userColor       "w" | "b" | null
+G.roomCode        "K7M2QX" or null
+G.engine          ChessGame (board, turn, moveHistory, SAN, repetition)
+G.snapshots       [{ board, turn, lastMove, checkSq, ply }]
+G.orientation     bottom colour "w"|"b"
+G.viewPly         0..livePly (livePly = engine.moveHistory.length)
+G.selected, G.legalMoves, G.promotion
+G.annotations     [{type:"circle", sq} | {type:"arrow", from, to}]
+G.clocks          { w, b } seconds
+G.pending         bool (online waiting for scripted opponent)
+G.drawOffer       null | "sent" | "received"
+G.rematch         null | "sent" | "received"
+G.result          null | { base, score, winner, reason }
+G.freeze          bool (held demo clock/script pause)
+G.showStartHint   bool
+G.chat            [{ who:"you"|"opponent", text }]
+G.cursor, G.quickReplied
+```
+
+**Removed from the model:** `startCounts`, `captures`/material derivation, `chatOpen`, `firstMoveLeft`, `showAllBoards`, relay modal state, `new-opponent`.
+
+**Game phases:** start (hint) → active live → active pending (Waiting for opponent…) → active live; live ↔ preview (`viewPly < livePly`, preview bar, Return to live); active ↔ offer sent / offer received; claim banner; resign confirm; timeout/checkmate/stalemate/insufficient; result with Rematch (sent/held/accepted swapped) or incoming rematch (accept/decline) or Leave. System overlays pause clocks and block board input; chat popover is an independent overlay; settings pauses the prototype clock while open.
+
+---
+
+## 7. Content and assets
+
+### 7.1 Unchanged sample data
+
+- **Opera Game** (Paris Opera House, 1858): White Paul Morphy, Black Duke Karl & Count Isouard, `1-0`.
 
 ```
 1. e4 e5 2. Nf3 d6 3. d4 Bg4 4. dxe5 Bxf3 5. Qxf3 dxe5 6. Bc4 Nf6 7. Qb3 Qe7
@@ -532,146 +464,129 @@ White: Paul Morphy. Black: Duke Karl & Count Isouard. Result 1-0.
 14. Rd1 Qe6 15. Bxd7+ Nxd7 16. Qb8+ Nxb8 17. Rd8#
 ```
 
-The default midgame state sits after `14…Qe6` (28 plies): White to move, Black up material but facing the forced finish. The full game ends in checkmate, which drives the game-over demo. Positions are generated by the engine from the SAN list; no pre-baked board strings are used.
-
-Other demo data:
-
+Default midgame = after 14…Qe6 (28 plies). Full game drives `over-mate`.
 - Claim sequence: `Nf3 Nf6 Ng1 Ng8 Nf3 Nf6 Ng1 Ng8`.
 - Promotion FEN: `1r5k/P4ppp/8/8/8/8/6PP/1R4K1 w - - 0 42`.
-- Default room code / success join code: `K7M2QX`.
-- Error demo codes: `FULL42` (full), `GONE99` (expired), `Q4T9ZP` and any other six characters (not found).
-- Default relay placeholder: `127.0.0.1:4747`.
-- Quick chat: GG/WP/TY/GTG/BYE as listed in §5.6.
-- Opening book for the scripted opponent: White `e2e4 d2d4 g1f3 c2c4`; Black replies keyed to White's first move (e.g., `e2e4 → e7e5 c7c5 e7e6 c7c6 d7d6`) then general legal opening moves, then random legal moves.
+- Codes: default/success `K7M2QX`; `FULL42` full; `GONE99` expired; `Q4T9ZP` and other six-character strings not found.
+- Relay placeholder: `127.0.0.1:4747`.
+- Quick chat: GG, WP, TY, GTG, BYE with mapped texts in §5.5.
+- Scripted opponent: White openings `e2e4 d2d4 g1f3 c2c4`; Black replies keyed to White's first move (e.g. `e2e4 → e7e5 c7c5 e7e6 c7c6 d7d6`), general legal opening moves for the first eight plies, then random legal moves. Because legal moves are scanned by square, White's first scripted move will normally be `c4` unless that pawn is unavailable.
 
 ### 7.2 Assets
 
-| Asset | Prototype implementation | Desktop requirement |
+| Asset | Prototype | Desktop build |
 |---|---|---|
-| UI font | IBM Plex Sans 400/500/600, local `.woff2` (latin subset) | Bundle IBM Plex Sans TTF/OTF; SIL OFL 1.1 |
-| Numeric/code font | IBM Plex Mono 400/500/600, local `.woff2` | Bundle IBM Plex Mono TTF/OTF; SIL OFL 1.1 |
-| Brand mark | Original inline SVG (32×32 rounded square + C arc + chevron) | Rasterize at 1×/2× (28 px bar, ~450 px watermark) or draw vector |
-| UI icons | 36 original inline SVG symbols, 24×24 stroke family | Export SVG/PNG atlas at 1×/2×; keep 18–21 px optical size |
-| Piece sets | `Papercut` (outlined ivory white pieces, solid near-black black pieces) and `Classic` (solid ivory + thin outline, charcoal black), both drawn from the same six original symbol geometries with different fills/strokes | Ship real piece art. The C project already has **Papercut** by Nikolay Anzarov (CC BY 4.0) — keep attribution in the project's asset/licence records. Source a second open-source set (or commission one) for `Classic`; do not rely on the prototype's finish-only variation as final art. |
-| Sound | No audio files. Optional Web Audio clicks: move, capture, check, end, notify | Ship 4–5 short WAV/OGG files mapped to the same events. Sound toggle defaults on. |
-| Captured-piece glyphs | Same six piece symbols rendered with the capture palette (`--capture-fill`/`--capture-stroke`/`--capture-detail`) at 20×20 px in the right-rail material rows; ignores piece colour so black captured pieces do not disappear into the dark ground | In raylib, draw captured pieces with a monochrome tint (light `#d9d6cf` in Dark, dark `#54504a` in Light) or pre-render silhouette atlases; never draw near-black captured glyphs directly on `--bg`. |
-| Board textures | Code-drawn squares and overlays | Code-drawn with the token table in §3.3. Do not ship 18 image sets. |
+| UI font | IBM Plex Sans 400/500/600 local `.woff2` | Bundle TTF/OTF, SIL OFL 1.1 |
+| Numeric/code font | IBM Plex Mono 400/500/600 local `.woff2` | Bundle TTF/OTF, SIL OFL 1.1 |
+| Brand mark | Original inline SVG 32×32 (green rounded square, ivory C arc + chevron) | Rasterize 28 px bar mark / keep vector |
+| UI icons | 15 SVG symbols: 14 original functional glyphs + Material "settings" gear (Apache 2.0); 18–19 px optical size | Export or draw at 1×/2×; include Material Icons licence notice for the gear |
+| Piece sets | `Papercut` (ivory outlined white, solid near-black black, 2.8/2.4 px strokes) and `Classic` (ivory fill + 1.25 px warm outline, charcoal black) from the same six silhouettes, 60×60 on board, previews 20 px | Ship real piece art. C project already has Papercut by Nikolay Anzarov (CC BY 4.0) — keep attribution in asset/licence records. Source/commission a distinct second open-source set for Classic. |
+| Board themes | Code-drawn squares/overlays using the 18 token rows in §3.3 | Code-drawn; no image sets |
+| Sounds | None shipped; optional Web Audio synth (move, capture, check, end, notify) behind Sound toggle (default on) | Ship 4–5 short WAV/OGG files mapped to the same events |
 | Photos / stock imagery | None | None |
-| Attribution in UI | None | None by default; keep licence records in the repository/assets sidecar. |
+| Attribution in UI | None | None by default; keep licence records with assets |
 
-No Lichess assets are used or required. Lichess is referenced only as behavioural/layout inspiration.
-
-### 7.3 Why two prototype piece sets look close
-
-The prototype defines six base silhouettes (K, Q, R, B, N, P) and renders 12 colour variants; the picker's two sets change finish: `Papercut` uses 2.8 px dark outlines on ivory white pieces and solid near-black black pieces; `Classic` uses ivory white fill with a 1.25 px warm outline and charcoal black pieces. This is sufficient to exercise the picker, live board updates and asset slot. For raylib, ship two genuinely distinct licensed vector/raster sets behind the same `piece_set` enum.
+Removed from the previous asset list: captured-piece monochrome palette/glyph row (material rows are gone), speaker/alert/moon/sun/nav icons, and unused font weight needs. No Lichess assets are used.
 
 ---
 
 ## 8. Backend additions required in C-hess (C11 protocol)
 
-Current protocol (per NOTES): room create/join, moves, draw offer/accept/decline, draw claim, resign, rematch (colors swap), disconnect/peer-left. The following additions are needed for this UI to be real. Message names are proposals; wire format can follow the existing protocol style.
+The UI simplification changes presentation only. Presentation removals (captured pieces/material, game info card, chat toggle) need no protocol change. The additions below remain required for the UI to be real; message names are proposals.
 
-### 8.1 Quick chat and chat
+### 8.1 Chat and quick chat
 
-- `CHAT_SEND { kind: "quick"|"text", id?: "gg"|"wp"|"ty"|"gtg"|"bye", text?: string }` forwarded relay → peer or host → guest; never authoritative to game state.
-- Presets resolved from IDs on both ends; free text trimmed to 160 bytes/graphemes, sanitised for control characters, rate-limited (suggest 2 messages/s, burst 5) and dropped silently or answered with a non-fatal error when the peer's chat toggle is off.
-- Client keeps a per-game toggle; messages are not persisted in saves. UI clamps long text, wraps and scrolls; incoming message scrolls to bottom unless the user has scrolled up (prototype always scrolls).
-- Reliable ordering is not required beyond transport order; chat must not block move delivery.
+- `CHAT_SEND { kind: "quick"|"text", id?: "gg"|"wp"|"ty"|"gtg"|"bye", text?: string }` forwarded relay ↔ peer or host ↔ guest; never authoritative to game state.
+- Presets resolved from IDs on both ends; free text trimmed/whitespace-collapsed to 160 characters, control characters stripped, rate-limited (suggest 2 msg/s, burst 5). Dropped or answered with a non-fatal error when peer chat is off/unavailable.
+- Client shows chat as a local overlay popover in online games only; incoming messages scroll to newest unless the user scrolled up (prototype always scrolls), and messages are not persisted in saves. No chat enabled toggle in this pass (removed UI); server-side blocking can still apply to text delivery.
+- Chat must not block move delivery or occupy layout space.
 
 ### 8.2 Clocks
 
-- Game mode for V1 online: base 60 000 ms, increment 0. Clock state should travel with game/room snapshots: `clock: { base_ms, inc_ms, remaining_ms[2], last_move_ms, running: 0|1, flagged: 0|1 }`.
-- Host is authoritative: it starts the clock when the game starts, switches running colour on each move, applies increment, detects flag fall, and broadcasts `CLOCK_UPDATE` (remaining, running, timestamp) or includes authoritative clock data in `MOVE_APPLIED`. Guest interpolates locally from its monotonic clock and never decides a flag on its own; it may send `FLAG_NOTICE` for the host to confirm.
-- End-of-game `TIMEOUT` result uses the same result event as checkmate/resign with reason code so UI can print `"<Side> ran out of time • <Other> is victorious"`.
-- Reconnect resync: snapshot includes remaining and running; guest adjusts its local offset. During a connection loss the prototype pauses the visible clock; the real protocol must specify whether the clock continues (recommended: it continues while the connection is down unless the server/host applies a pause policy; decide in the C protocol and show the policy in the UI copy).
-- First-move display: separately track a 20 s first-move hint timer if desired; it must not silently conflict with the 60 s clock. Prototype shows it as guidance only.
-- Low-time threshold: `< 10 000 ms`; display decimal tenths only under 10 s.
+- V1 online: base 60 000 ms, increment 0. Room/game snapshot carries `clock { base_ms, inc_ms, remaining_ms[2], last_move_ms, running, flagged }`.
+- Host authoritative: starts clocks, switches running colour on each move, applies increment, detects flag fall, broadcasts `CLOCK_UPDATE` / authoritative data in `MOVE_APPLIED`. Guest interpolates from its monotonic clock and never decides a flag alone; may send `FLAG_NOTICE` for host confirmation.
+- `TIMEOUT` result uses the same result event with reason code so UI can print the short line `<Side> ran out of time` beside score.
+- Reconnect resync includes remaining/running. Prototype pauses visible clock during system overlay; production protocol must state whether time continues while disconnected (recommended: continues unless host/server applies pause) and the UI line should match.
+- Low-time threshold `< 10 000 ms`, tenths only below 10 s. Start-of-game hint no longer includes a first-move progress strip/timer; any first-move policy must be defined in the protocol, not implied by UI.
 
-### 8.3 Themes and piece sets
+### 8.3 Themes, piece sets, coordinates default
 
-- Extend settings serialization (config file / persisted prefs) with `theme` (`DARK`, `LIGHT`), `board_theme` (18 IDs from §3.3 or index), `piece_set` (`PAPERCUT`, `CLASSIC`), `sound` (bool), `coordinates` (bool), `relay_address` (string `host:port`).
-- Board themes are data tables (light, dark, last, coordinate colours); raylib should compute overlays with alpha blending at draw time.
-- Piece assets need a consistent naming convention, e.g. `assets/pieces/<set_id>/{w,b}{K,Q,R,B,N,P}.png` at 120×120 or 128×128 (2× for 60–64 px draw size), plus optional SVG sources. Avoid regenerating textures at runtime.
-- Settings changes apply instantly to the live board and persist; they are local-only and never sent to the opponent.
+- Persist local settings: `theme` (`DARK`/`LIGHT`), `board_theme` (18 IDs), `piece_set` (`PAPERCUT`/`CLASSIC`), `sound` bool, `coordinates` bool (default `OFF`; new profile should not enable labels), `relay_address` string. Browser prototype uses key `chess.settings.v2`.
+- Board themes are data tables (light, dark, last, coordinate colors); overlays computed at draw time. Pieces are textures/svgs per set, e.g. `assets/pieces/<set>/{w,b}{K,Q,R,B,N,P}.png` at 120×120/128×128 (2× for 60–64 px draw). Settings are local-only and never sent to the opponent.
 
 ### 8.4 Annotations
 
-- Client-local only; no protocol fields. Data: small array (suggest max 32 items) of `{ type: CIRCLE, sq }` or `{ type: ARROW, from, to }` in 0x88 or 0..63 square indices.
-- Input: right mouse press on a square starts a gesture; release on same square toggles circle; release elsewhere adds arrow (deduplicate exact arrow). Right-drag shows live preview. Any left press on the board clears all annotations before acting. Starting a new game or moving clears them; browsing history keeps them (they stay attached to squares, not plies).
-- Rendering: draw after pieces, before promotion overlay; circle radius 0.39 × square, stroke ≈ 0.08 × square; arrow line ≈ 0.135 × square, head ≈ 0.36 × square long; alpha ≈ 0.86–0.90; colour `#63b84a` (light `#3f8f2c`). Flip board via the same square→screen mapping as pieces.
-- `Esc` does not clear annotations (left click does), matching Lichess-like behavior.
+- Client-local array (suggest max 32): `{ type: CIRCLE, sq }` or `{ type: ARROW, from, to }`; not transmitted.
+- Right press/release same square toggles circle; right drag elsewhere adds arrow (dedupe exact arrow); live preview; any left board press clears all; moving or starting a new game clears; history browsing keeps them attached to squares.
+- Draw after pieces, before promotion overlay: circle radius 0.39×square, stroke ≈0.08×square; arrow line ≈0.135×square, head ≈0.36×square, alpha 0.86–0.90; color `#63b84a` (light `#3f8f2c`). Same square→screen mapping as pieces for flipped boards.
 
 ### 8.5 History navigation preview
 
-- The client needs full move history and enough state to display any earlier ply: either re-simulate from the start position and move list, or keep a ring of snapshots `{board, turn, castling, ep, last_move, check_square}` per ply. Recommended: store move list + initial FEN; re-simulate on demand into a scratch position; cache the latest few snapshots.
-- UI state `view_ply` is separate from live ply. Board, last-move highlights, check badge, captured pieces, material differential, and move-list highlight follow `view_ply`. Clocks and result follow the live state.
-- While `view_ply < live_ply`: block selection/drag/promotion and hide game actions; show preview bar + "Return to live". Incoming events update live state and move list without moving `view_ply`; if live was displayed, follow the new live ply automatically.
-- Game-over browsing must keep the result block reachable ("Final"), with preview bar above the score.
+- Keep full move history + initial FEN; re-simulate to `view_ply` (scratch engine) or store per-ply `{board, turn, castling, ep, last_move, check_square}` snapshots. Cache the latest few.
+- UI `view_ply` is separate from live ply: board, last-move/check highlights, current move cell follow `view_ply`; clocks/result follow live state.
+- While `view_ply < live_ply`: block selection/drag/promotion, hide footer actions, disable draw/resign/takeback controls, show preview bar + Return to live. Incoming events update live/move list without changing `view_ply`; if live was displayed, follow new live ply. Game-over preview keeps result block and Return to live.
 
-### 8.6 Full draw and rematch state machine
+### 8.6 Draw and rematch state machine
 
-- Draw events: `DRAW_OFFER`, `DRAW_ACCEPT`, `DRAW_DECLINE`, `DRAW_CLAIM { basis: THREEFOLD|FIFTY }`. Host validates a claim against its authoritative position (repetition history or half-move clock ≥ 100) and emits `GAME_OVER { result: DRAW, reason: DRAW_CLAIMED, basis }`. Offers are cleared on any move or game end; the sender sees "Draw offer sent" until accept/decline/end. Cancel-offer may be omitted in V1 (prototype does not offer it).
-- Rematch: `REMATCH_OFFER`, `REMATCH_ACCEPT`, `REMATCH_DECLINE`. Only valid after `GAME_OVER`. On accept both clients start a new game in the same room with colours swapped and clocks reset; host remains authoritative and its colour choice swaps deterministically. The offerer sees a disabled spinner button; the receiver sees Decline/Accept. A decline returns both to the normal result actions. "New opponent" leaves the room and opens Host-side selection.
+- Draw events: `DRAW_OFFER`, `DRAW_ACCEPT`, `DRAW_DECLINE`, `DRAW_CLAIM { basis: THREEFOLD|FIFTY }`. Host validates a claim against authoritative position history/half-move clock and emits `GAME_OVER { result: DRAW, reason: DRAW_CLAIMED, basis }`. Offers clear on any move/decline/end; sender shows `Draw offered…`; receiver shows `Draw offered` + Decline/Accept.
+- Rematch: `REMATCH_OFFER`, `REMATCH_ACCEPT`, `REMATCH_DECLINE`, valid after `GAME_OVER`. On accept both start a new game in the same room with colours swapped, clocks reset, host remains authoritative. Offerer shows disabled `Rematch` + spinner; receiver sees `Rematch?` + Decline/Accept; decline restores Rematch/Leave. The UI no longer has "New opponent" or analysis; Leave returns to hub, and a new room is created from Host / Open room if desired.
+- Result reasons used for short lines: `Checkmate`, `<Side> resigned`, `<Side> ran out of time`, `Stalemate`, `Draw agreed`, `Draw claimed`/basis, `Insufficient material`. Score is carried separately (`1-0`, `0-1`, `½–½`).
 
-### 8.7 Rooms, errors and disconnect
+### 8.7 Rooms, errors, disconnect
 
-- Distinct join failure codes surfaced to the UI: `ROOM_NOT_FOUND`, `ROOM_FULL`, `ROOM_EXPIRED`, plus transport-level `RELAY_UNREACHABLE` with timeout. Room codes are six chars from an unambiguous uppercase alphanumeric alphabet (suggest `ABCDEFGHJKLMNPQRSTUVWXYZ23456789`); normalize input to uppercase. Expiry policy must be explicit (e.g., host-cancel, timeout before first join, host disconnect in waiting room); the prototype treats `GONE99` as expired and gives the host a Cancel action that returns `ROOM_CLOSED`.
-- `PEER_LEFT`/disconnect: pause or continue clocks according to the agreed policy, send `presence` for the opponent dot, and expose `RECONNECT`/resume or leave. UI states in §5.9 map directly to events: connection lost (local transport error), opponent left, waiting for opponent, relay unreachable, host open-room error with retry/change relay/cancel.
-- Adding relay address persistence and an explicit "host:port" validator matches the prototype; C implementation should use the same default placeholder `127.0.0.1:4747` until the real relay endpoint is configured.
+- Join failure codes: `ROOM_NOT_FOUND` → "Room not found.", `ROOM_FULL` → "Room is full.", `ROOM_EXPIRED` → "Room has expired."; transport-level `RELAY_UNREACHABLE`. Room codes six chars from unambiguous uppercase alphabet (suggest `ABCDEFGHJKLMNPQRSTUVWXYZ23456789`); normalize input uppercase.
+- Expiry policy explicit (host cancel, timeout before first join, host leaves waiting room); host Cancel returns `ROOM_CLOSED` → `Cancel room` closes Room dialog with toast `Room closed.`.
+- `PEER_LEFT`/disconnect: pause/continue policy explicit; send presence for waiting/leave UI; map states to short system dialogs in §4.7. Reconnect/Leave only; relay unreachable uses Reconnect/Leave and real relay choice is local settings (inline relay edit on hub), not a system-dialog action.
 
-### 8.8 Suggested C data shapes (illustrative)
+### 8.8 Suggested C shapes (illustrative)
 
 ```c
 typedef enum { THEME_DARK, THEME_LIGHT } AppTheme;
 typedef enum { PIECE_PAPERCUT, PIECE_CLASSIC } PieceSet;
-typedef enum { CLOCK_IDLE, CLOCK_RUNNING, CLOCK_FLAGGED } ClockRun;
 
 typedef struct {
-    uint32_t base_ms, inc_ms;
-    uint32_t remaining_ms[2];
-    int running;        // 0 white, 1 black, -1 none
+    uint32_t base_ms, inc_ms, remaining_ms[2];
+    int running;        /* 0 white, 1 black, -1 none */
     bool flagged;
 } ChessClock;
 
 typedef enum { ANNOT_CIRCLE, ANNOT_ARROW } AnnotKind;
 typedef struct { AnnotKind kind; uint8_t from, to; } BoardAnnotation;
 
-typedef enum {
-    RES_NONE, RES_WHITE_WIN, RES_BLACK_WIN, RES_DRAW
-} GameResult;
+typedef enum { RES_NONE, RES_WHITE_WIN, RES_BLACK_WIN, RES_DRAW } GameResult;
 typedef enum {
     REASON_NONE, REASON_CHECKMATE, REASON_RESIGNATION, REASON_TIMEOUT,
     REASON_STALEMATE, REASON_AGREEMENT, REASON_CLAIM_THREEFOLD,
     REASON_CLAIM_FIFTY, REASON_INSUFFICIENT, REASON_ABORTED
 } ResultReason;
 
-typedef struct {
-    uint64_t id;
-    uint8_t from, to, promotion; // promotion: 0 none, 'q'/'r'/'b'/'n'
-} ChessMove;
+typedef struct { uint64_t id; uint8_t from, to, promotion; } ChessMove;
 ```
 
-**Rendering order in raylib:** stage background → top bar → left rail → board squares (theme) → state overlays → pieces → legal dots/rings/check badge/coords → annotations → promotion shade/column → right rail (material, clocks, strips, moves/result) → drag ghost → settings flyout → modal/system layer scrim/card → toast. Use 1:1 coordinates from §4; draw fonts at the pixel sizes in §3.4; compute UI hit rectangles from the same constants.
+**Raylib draw order:** stage bg → top bar (brand, room code, chat/gear buttons) → screen: hub or game → game: board squares (theme) → state overlays → pieces → legal dots/rings/check badge/optional coordinates → annotations → promotion shade/column → right rail: top player name + clock, move panel (controls, body, footer/result), bottom player name + clock → drag ghost → chat popover → settings flyout → modal/system scrim+card → toast. Use §4 coordinates 1:1 and §3.4 pixel font sizes; derive hit rects from the same constants. Material/captured-piece drawing is removed.
 
 ---
 
-## 9. Keyboard, focus and accessibility notes
+## 9. Keyboard, focus and accessibility
 
-- Every interactive control is a native button/input or has an accessible role (`role="switch"`, `radiogroup`/`radio`). Visible `:focus-visible` ring: 2 px `--focus`, offset 2 px; board/modals offset 3 px.
-- Modal layers: focus enters the dialog on open; Tab/Shift+Tab cycle within the active modal or system dialog; Escape closes modals/settings/relay-error/promotion and cancels selection, but not system dialogs that require a decision. Focus returns to the trigger (or its re-rendered equivalent) on close. While `creating`/`connecting`/reconnecting, focus rests on the card itself to prevent accidental double-activation.
-- Board: fully playable with arrow keys + Enter/Space; `aria-activedescendant` tracks the cursor square; square labels include colour, piece, check and selection states. Screen-reader status announcements use `#sr-status` (`aria-live="polite"`).
-- Status is never color-only: active clock uses lime rail + weight, low clock uses red + decimals, selected/checked pieces use overlays + badge, locked online takeback uses reduced color + lock dot + tooltip/toast, rematch waiting uses spinner + text, selected settings use check + border/fill + `aria-pressed`/`aria-checked`.
-- Reduced motion: all animations/transitions collapse to ~0 ms; spinners stop rotating and remain as a static ring plus loading text.
-- Fixed 1280×800 desktop stage; page-level scaling preserves pointer mapping. Not a mobile layout by design (the real target is a 1280×800 raylib window).
+- Native buttons/inputs or proper roles (`switch`, `radiogroup`/`radio`, `dialog`, `status`, `alert`); visible `:focus-visible` ring 2 px `--focus`, offset 2 px (3 px on board). Inputs (`relay-input`, `code-input`, `chat-input`) rely on this ring plus a `--selection` border, never `outline:none`.
+- Top-bar chat button has `aria-expanded` and `aria-controls="chat-popover"`; settings gear likewise controls the flyout. Room tag is plain text. Brand is "C-hess — Home".
+- Modals/system: custom layer with `role="dialog" aria-modal="true"`, focus enters on open (data-autofocus or card), Tab/Shift+Tab cycle within the active dialog, Escape closes/cancels where allowed, focus returns to the trigger or its re-rendered equivalent. Confirm dialogs focus Cancel; join entry focuses first empty box or Join when complete; Room waiting focuses Copy; join/relay creating/busy states focus card.
+- Settings: opening focuses the back chevron; each control restores focus via stable focus keys; Escape/gear/outside click close; explicit close/Escape focuses gear. Chat: opening focuses input; closing via X/chat button/Escape focuses chat button. Relay inline: edit focuses input, save/cancel/Escape focuses pencil.
+- Board: fully playable with arrows + Enter/Space; `aria-activedescendant` tracks cursor square; square labels include square/colour/piece/check/selected. `#sr-status` polite live region announces moves/check/results/preview/rematch/chat open state.
+- Non-color cues: active clock has lime top rail; low clock adds red + decimals; selected side/swatch/segment/piece option have border/fill/check plus ARIA state; checked king has badge; disabled controls use opacity .3–.55 and tooltips/ARIA; switches expose `role="switch"` + `aria-checked`.
+- Reduced motion: animations/transitions collapse to ~0 ms; spinners become static rings alongside loading text.
+- Fixed 1280×800 desktop stage; page-level scale preserves pointer mapping. Not a mobile layout target.
 
 ---
 
-## 10. Deliberate deviations and known prototype limits
+## 10. Deliberate deviations and known limits
 
-1. **Desktop type scale:** 12.5–13.5 px chrome and 10–12 px captions follow the supplied reference notes and Lichess desktop density instead of a 16 px web-body baseline. Clock, codes and titles carry display scale.
-2. **Custom modal layer instead of native `<dialog>`:** the prototype's stage is CSS-transformed and scaled in the browser, and the external Demo state switcher must remain usable while a state is forced. The custom layer implements dialog roles, scrim, focus entry/trap/return and Escape behavior. Native dialogs would land in the top layer outside the scaled stage.
-3. **Simulated relay/opponent/clocks:** described in §1. No claim is made that a relay connection, clipboard copy or Web Audio context succeeded unless the browser actually returns success; copy failure shows manual guidance, audio absence silently falls back.
-4. **Prototype piece sets share geometry:** `Papercut` vs `Classic` is a finish-level difference. The raylib build must ship two genuinely distinct licensed sets (Papercut already exists in the C project; source the second).
-5. **Prototype chat is not in the C protocol yet:** all chat behavior is specified as a desired addition in §8.1.
-6. **Settings persistence is browser-local:** `localStorage` may be unavailable in sandboxed previews; the UI then works in memory and discloses that state in the flyout note ("when storage is available").
-7. **No engine/analysis/account features:** intentionally absent; `New opponent` routes to Host-side selection, not matchmaking.
+1. **Desktop compact type:** 12–15 px chrome/labels with 40 px clocks follow the supplied reference notes and 1280×800 desktop density rather than a 16 px web-body baseline. Copy volume is deliberately tiny.
+2. **Custom modal/system layers instead of native `<dialog>`:** the stage is CSS-transformed/scaled and the external Demo state bar must remain usable while forcing states; custom layers implement dialog roles, scrim, focus entry/trap/return, Escape, without escaping the scaled stage.
+3. **Chat overlay:** the popover overlaps the right side of the right rail when open; it does not shift board/rail layout. This is an intentional overlay; chat is unavailable in local tables and on the hub.
+4. **Simulated relay/opponent/clocks:** all scripted behavior described in §1 is prototype-only. Copy failure, blocked audio and storage unavailability fall back gracefully with concise feedback/memory state.
+5. **Piece sets share geometry:** Papercut/Classic differ in finish only; desktop build needs two genuinely distinct licensed sets (Papercut exists in the C project; second must be sourced).
+6. **Removed presentation data:** captured pieces/material differential, game info card, chat toggle, status meta labels and New opponent were removed on purpose; no backend protocol field is required for their removal.
+7. **Settings storage key bumped to `chess.settings.v2`:** this guarantees fresh defaults (dark, brown board, Papercut, sound on, coordinates off) for the simplified prototype while still persisting new choices; no migration from `v1` is performed.
+8. **Gear glyph:** Material Icons `settings` path (Apache 2.0); include licence/attribution record when shipping assets. Remaining icons and piece geometry are original to this prototype.

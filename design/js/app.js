@@ -10,10 +10,8 @@
   const THEME_BY_ID = {};
   BOARD_THEMES.forEach((t) => { THEME_BY_ID[t.id] = t; });
   const FILES = "abcdefgh";
-  const SETTINGS_KEY = "chess.settings.v1";
+  const SETTINGS_KEY = "chess.settings.v2";
   const PIECE_NAMES = { p: "pawn", n: "knight", b: "bishop", r: "rook", q: "queen", k: "king" };
-  const PIECE_VALUES = { p: 1, n: 3, b: 3, r: 5, q: 9 };
-  const START_COUNTS = { w: { p: 8, n: 2, b: 2, r: 2, q: 1 }, b: { p: 8, n: 2, b: 2, r: 2, q: 1 } };
 
   let G = null;
   let drag = null;
@@ -34,12 +32,12 @@
     boardTheme: "brown",
     pieceSet: "papercut",
     sound: true,
-    coordinates: true,
+    coordinates: false,
     relayAddress: DATA.RELAY_DEFAULT,
     relayOnline: true,
+    relayEditing: false,
     settingsOpen: false,
     settingsPage: "home",
-    showAllBoards: false,
     modal: null,
     confirm: null,
     host: { step: "side", side: "white", code: DATA.ROOM_CODE, copied: false },
@@ -47,6 +45,7 @@
     relayDraft: "",
     relayError: "",
     system: null,
+    chatPopoverOpen: false,
     chatDraft: "",
     _scale: 1
   };
@@ -69,15 +68,12 @@
     return '<svg class="od-icon' + (extraClass ? " " + extraClass : "") + '" style="--od-icon-size:' + px + 'px" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#i-' + name + '"></use></svg>';
   }
 
-  function pieceSvg(code, extraClass, setId, capture) {
+  function pieceSvg(code, extraClass, setId) {
     const set = setId || S.pieceSet;
     const color = code[0] === "w" ? "light" : "dark";
     const st = DATA.PIECE_STYLES[set][color];
-    const style = capture
-      ? "--fill:var(--capture-fill);--stroke:var(--capture-stroke);--sw:1.15;--detail:var(--capture-detail)"
-      : "--fill:" + st.fill + ";--stroke:" + st.stroke + ";--sw:" + st.sw + ";--detail:" + st.detail;
-    const kindClass = capture ? "piece-capture" : "piece-" + color;
-    return '<svg class="piece ' + kindClass + (extraClass ? " " + extraClass : "") + '" style="' + style + '" viewBox="0 0 64 64" aria-hidden="true" focusable="false"><use href="#p-' + code[1] + '"></use></svg>';
+    const style = "--fill:" + st.fill + ";--stroke:" + st.stroke + ";--sw:" + st.sw + ";--detail:" + st.detail;
+    return '<svg class="piece piece-' + color + (extraClass ? " " + extraClass : "") + '" style="' + style + '" viewBox="0 0 64 64" aria-hidden="true" focusable="false"><use href="#p-' + code[1] + '"></use></svg>';
   }
 
   function setSr(text) {
@@ -191,22 +187,18 @@
 
   /* ---------- Top bar ---------- */
   function renderTopbar() {
-    const playActive = S.screen === "home" || (S.screen === "game" && G && G.mode === "online");
-    const localActive = S.screen === "game" && G && G.mode === "local";
-    $$(".topnav-link").forEach((btn) => {
-      const active = btn.dataset.nav === "play" ? !!playActive : !!localActive;
-      btn.classList.toggle("is-active", active);
-      if (active) btn.setAttribute("aria-current", "page"); else btn.removeAttribute("aria-current");
-    });
-    const chip = $("#relay-chip");
-    chip.classList.toggle("offline", !S.relayOnline);
-    $("#relay-chip-text").textContent = S.relayOnline ? "Relay online" : "Relay offline";
-    chip.setAttribute("aria-label", "Relay " + (S.relayOnline ? "online" : "offline") + " at " + S.relayAddress + ". Change relay address.");
-    const sb = $("#sound-btn");
-    sb.innerHTML = icon(S.sound ? "sound-on" : "sound-off", 19);
-    sb.setAttribute("aria-pressed", String(S.sound));
-    sb.setAttribute("aria-label", S.sound ? "Sound on" : "Sound off");
-    sb.title = S.sound ? "Sound on" : "Sound off";
+    const inGame = S.screen === "game" && !!G;
+    const onlineGame = inGame && G.mode === "online";
+    const roomTag = $("#room-tag");
+    const showRoom = onlineGame && !!G.roomCode;
+    roomTag.hidden = !showRoom;
+    roomTag.textContent = showRoom ? G.roomCode : "";
+    const cb = $("#chat-btn");
+    cb.hidden = !onlineGame;
+    cb.innerHTML = icon("chat", 19);
+    cb.setAttribute("aria-expanded", String(S.chatPopoverOpen && onlineGame));
+    cb.classList.toggle("is-active", S.chatPopoverOpen && onlineGame);
+    cb.title = "Chat";
     const gb = $("#settings-btn");
     gb.innerHTML = icon("gear", 19);
     gb.setAttribute("aria-expanded", String(S.settingsOpen));
@@ -215,359 +207,197 @@
   }
 
   /* ---------- Play hub ---------- */
-  function modeButton(action, iconName, title, sub) {
-    return '<button type="button" class="mode-btn" data-action="' + action + '">' +
-      '<span class="mode-icon">' + icon(iconName, 21) + "</span>" +
-      '<span class="mode-text"><span class="mode-title">' + title + '</span><span class="mode-sub">' + sub + "</span></span>" +
-      '<span class="mode-chevron">' + icon("chevron-right", 17) + "</span></button>";
+  function relayLineHtml() {
+    if (S.relayEditing) {
+      return '<div class="relay-line" id="relay-line">' +
+        '<span class="relay-label">Relay</span>' +
+        '<input class="relay-input" id="relay-input" type="text" value="' + esc(S.relayDraft) + '" autocomplete="off" spellcheck="false" aria-label="Relay address">' +
+        '<button type="button" class="btn btn-primary btn-xs" data-action="save-relay">Save</button>' +
+        '<button type="button" class="btn btn-ghost btn-xs" data-action="cancel-relay">Cancel</button>' +
+        (S.relayError ? '<p class="relay-error" id="relay-error" role="alert">' + esc(S.relayError) + "</p>" : "") +
+      "</div>";
+    }
+    return '<div class="relay-line" id="relay-line">' +
+      '<span class="relay-label">Relay</span>' +
+      '<code class="relay-addr">' + esc(S.relayAddress) + "</code>" +
+      '<button type="button" class="relay-edit-btn" id="relay-edit-btn" data-action="edit-relay" aria-label="Edit relay address" title="Edit relay address">' + icon("edit", 14) + "</button>" +
+    "</div>";
   }
 
   function renderHome() {
     const el = $("#screen-home");
-    const online = S.relayOnline;
     el.innerHTML =
-      '<div class="home-grid">' +
-        '<aside class="home-left" aria-label="Relay and table information">' +
-          '<section class="card relay-card" aria-label="Relay">' +
-            '<div class="relay-head"><span class="relay-title">Relay</span>' +
-              '<span class="status-chip' + (online ? "" : " offline") + '"><span class="dot" aria-hidden="true"></span>' + (online ? "Online" : "Offline") + "</span></div>" +
-            '<div class="relay-address"><code title="' + esc(S.relayAddress) + '">' + esc(S.relayAddress) + "</code>" +
-              '<button type="button" class="relay-copy" data-action="relay-copy" aria-label="Copy relay address" title="Copy relay address">' + icon("copy", 15) + "</button></div>" +
-            (online
-              ? '<p class="relay-desc">Both players connect here. It pairs them; it does not run the game.</p>'
-              : '<p class="relay-offline-copy">C-hess can\'t reach the relay. Check that it is running, or change the address.</p>') +
-            '<button type="button" class="btn btn-secondary" data-action="open-relay">' + icon("edit", 15) + "Change address</button>" +
-          "</section>" +
-          '<section class="card how-card" aria-label="How a table works">' +
-            '<h2 class="how-title">How a table works</h2>' +
-            '<ol class="how-steps">' +
-              '<li><span class="step-num">1</span><div class="step-copy"><strong>Open a room</strong><span>Choose a side. The relay returns a private six-character code.</span></div></li>' +
-              '<li><span class="step-num">2</span><div class="step-copy"><strong>Share the code</strong><span>Your opponent enters it from Play → Join with code.</span></div></li>' +
-              '<li><span class="step-num">3</span><div class="step-copy"><strong>The relay pairs you</strong><span>Moves pass through the relay. The host\'s game is authoritative.</span></div></li>' +
-            "</ol>" +
-          "</section>" +
-          '<section class="card scope-card" aria-label="C-hess V1 scope">' +
-            '<p class="scope-label">C-hess V1</p>' +
-            '<div class="scope-tags"><span class="scope-tag">No accounts</span><span class="scope-tag">No ratings</span><span class="scope-tag">No engine</span><span class="scope-tag">No lobby list</span></div>' +
-          "</section>" +
-        "</aside>" +
-        '<section class="home-hero" aria-labelledby="home-title">' +
-          '<p class="hero-overline">Play</p>' +
-          '<h1 class="hero-title" id="home-title">Choose your table.</h1>' +
-          '<p class="hero-copy">Real chess with a friend — across the desk or through a private room code. No account, no matchmaking pool, no waiting room.</p>' +
-          '<svg class="hero-watermark" viewBox="0 0 32 32" aria-hidden="true" focusable="false">' +
-            '<rect x="2" y="2" width="28" height="28" rx="7" fill="currentColor"/>' +
-            '<path d="M21.2 10.7a7.7 7.7 0 1 0 0 10.6" fill="none" stroke="var(--panel)" stroke-width="3.3" stroke-linecap="round"/>' +
-            '<path d="M21.6 14.2 24.8 16l-3.2 1.8z" fill="var(--panel)"/>' +
-          "</svg>" +
-          '<div class="hero-facts"><span class="hero-fact">Local hot-seat</span><span class="hero-fact">Private room codes</span><span class="hero-fact">Host-authoritative games</span></div>' +
-        "</section>" +
-        '<aside class="home-right" aria-label="Start a table">' +
-          '<div class="mode-stack">' +
-            modeButton("home-local", "local-users", "Local table", "Two players, one keyboard or mouse") +
-            modeButton("home-host", "key", "Host a game", "Create a private room and share a code") +
-            modeButton("home-join", "enter", "Join with code", "Enter the 6-character room code") +
+      '<div class="home">' +
+        '<div class="home-inner">' +
+          '<h1 class="home-title">Play</h1>' +
+          '<div class="home-actions">' +
+            '<button type="button" class="home-action" data-action="home-local">Local table</button>' +
+            '<button type="button" class="home-action" data-action="home-host">Host a game</button>' +
+            '<button type="button" class="home-action" data-action="home-join">Join with code</button>' +
           "</div>" +
-          '<p class="home-note"><strong>Private by default.</strong> No matchmaking pool and no accounts. The host\'s game is authoritative; the relay only pairs both clients.</p>' +
-          '<p class="home-note">Takeback is for local tables. Draws, resignations and rematches work online.</p>' +
-        "</aside>" +
+          relayLineHtml() +
+        "</div>" +
       "</div>";
   }
 
   /* ---------- Settings flyout ---------- */
-  function miniSwatch(theme) {
-    return '<span class="mini-swatch" aria-hidden="true"><span style="background:' + theme.light + '"></span><span style="background:' + theme.dark + '"></span><span style="background:' + theme.dark + '"></span><span style="background:' + theme.light + '"></span></span>';
-  }
-  function flyoutHead(title, hasBack) {
-    return '<div class="flyout-head' + (hasBack ? "" : " no-back") + '">' +
-      (hasBack ? '<button type="button" class="flyout-back" data-action="settings-back" aria-label="Back to settings" data-focus-key="flyout:back">' + icon("chevron-left", 20) + "</button>" : "") +
-      '<h2 class="flyout-title">' + esc(title) + "</h2>" +
-      '<button type="button" class="flyout-close" data-action="close-settings" aria-label="Close settings">' + icon("close", 18) + "</button></div>";
+  function settingsSectionClass(name) {
+    return "settings-section" + (S.settingsPage === name ? " is-target" : "");
   }
 
-  function settingsHomeHtml() {
-    const theme = THEME_BY_ID[S.boardTheme] || BOARD_THEMES[0];
-    const set = PIECE_SETS.find((p) => p.id === S.pieceSet) || PIECE_SETS[0];
-    return flyoutHead("Settings", false) +
-      '<div class="flyout-scroll">' +
-        '<div class="set-list">' +
-          '<button type="button" class="set-row" data-action="settings-page" data-page="board" data-focus-key="settings:row:board">' +
-            '<span class="set-row-icon">' + miniSwatch(theme) + '</span>' +
-            '<span class="set-row-text"><span class="set-row-title">Board</span><span class="set-row-sub">Board theme and coordinates</span></span>' +
-            '<span class="set-row-meta">' + esc(theme.name) + '</span><span class="set-chevron">' + icon("chevron-right", 17) + "</span></button>" +
-          '<button type="button" class="set-row" data-action="settings-page" data-page="pieces" data-focus-key="settings:row:pieces">' +
-            '<span class="set-row-icon"><span class="mini-pieces">' + pieceSvg("wk") + '</span></span>' +
-            '<span class="set-row-text"><span class="set-row-title">Piece set</span><span class="set-row-sub">Piece artwork on the board</span></span>' +
-            '<span class="set-row-meta">' + esc(set.name) + '</span><span class="set-chevron">' + icon("chevron-right", 17) + "</span></button>" +
-          '<button type="button" class="set-row" data-action="settings-page" data-page="theme" data-focus-key="settings:row:theme">' +
-            '<span class="set-row-icon">' + icon(S.theme === "light" ? "sun" : "moon", 17) + '</span>' +
-            '<span class="set-row-text"><span class="set-row-title">Theme</span><span class="set-row-sub">Interface around the board</span></span>' +
-            '<span class="set-row-meta">' + (S.theme === "light" ? "Light" : "Dark") + '</span><span class="set-chevron">' + icon("chevron-right", 17) + "</span></button>" +
-        "</div>" +
-        '<div class="flyout-divider"></div>' +
-        '<div class="set-list">' +
-          '<button type="button" class="set-toggle" data-action="toggle-sound" role="switch" aria-checked="' + S.sound + '" data-focus-key="settings:toggle:sound">' +
-            '<span class="set-toggle-text"><span class="set-row-title">Sound</span><span class="set-row-sub">Move and capture clicks</span></span>' +
-            '<span class="switch" aria-checked="' + S.sound + '" aria-hidden="true" style="pointer-events:none"></span></button>' +
-          '<button type="button" class="set-toggle" data-action="toggle-coords" role="switch" aria-checked="' + S.coordinates + '" data-focus-key="settings:toggle:coordinates">' +
-            '<span class="set-toggle-text"><span class="set-row-title">Coordinates</span><span class="set-row-sub">Files and ranks on the board edge</span></span>' +
-            '<span class="switch" aria-checked="' + S.coordinates + '" aria-hidden="true" style="pointer-events:none"></span></button>' +
-        "</div>" +
-        '<div class="flyout-section"><p class="flyout-note">Changes apply instantly and are remembered on this computer when storage is available.</p></div>' +
-      "</div>";
-  }
+  function settingsPanelHtml() {
+    const themeBtns = [
+      { id: "dark", label: "Dark" },
+      { id: "light", label: "Light" }
+    ].map((o) => {
+      const active = S.theme === o.id;
+      return '<button type="button" class="seg-btn' + (active ? " is-active" : "") + '" data-action="set-theme" data-theme="' + o.id + '" data-focus-key="theme:' + o.id + '" aria-pressed="' + active + '">' + o.label + "</button>";
+    }).join("");
 
-  function settingsBoardHtml() {
-    const list = S.showAllBoards ? BOARD_THEMES : BOARD_THEMES.slice(0, 12);
-    const grid = list.map((t) => {
+    const swatches = BOARD_THEMES.map((t) => {
       const sel = t.id === S.boardTheme;
-      return '<button type="button" class="board-opt' + (sel ? " selected" : "") + '" data-action="set-board" data-theme-id="' + t.id + '" data-focus-key="board:' + t.id + '" aria-pressed="' + sel + '" aria-label="' + esc(t.name) + ' board theme' + (sel ? ", selected" : "") + '">' +
+      return '<button type="button" class="board-opt' + (sel ? " selected" : "") + '" data-action="set-board" data-theme-id="' + t.id + '" data-focus-key="board:' + t.id + '" aria-pressed="' + sel + '" aria-label="' + esc(t.name) + '" title="' + esc(t.name) + '">' +
         '<span class="board-swatch" aria-hidden="true">' +
           '<span style="background:' + t.light + '"></span><span style="background:' + t.dark + '"></span>' +
           '<span style="background:' + t.dark + '"></span><span style="background:' + t.light + ';position:relative"><span style="position:absolute;inset:0;background:' + t.last + '"></span></span>' +
-          (sel ? '<span class="board-check">' + icon("check", 12) + "</span>" : "") +
-        "</span>" +
-        '<span class="board-name">' + esc(t.name) + "</span></button>";
+          (sel ? '<span class="board-check">' + icon("check", 11) + "</span>" : "") +
+        "</span></button>";
     }).join("");
-    return flyoutHead("Board", true) +
-      '<div class="flyout-scroll"><div class="flyout-section">' +
-        '<p class="flyout-intro">Choose a board theme. It applies to the board immediately.</p>' +
-        '<div class="board-grid">' + grid + "</div>" +
-        '<button type="button" class="board-expand" data-action="toggle-more-boards" data-focus-key="board:more" aria-expanded="' + S.showAllBoards + '">' + (S.showAllBoards ? "Show fewer" : "Show more") + icon(S.showAllBoards ? "chevron-up" : "chevron-down", 15) + "</button>" +
-        '<div class="board-page-toggles">' +
-          '<button type="button" class="set-toggle" data-action="toggle-coords" role="switch" aria-checked="' + S.coordinates + '" data-focus-key="settings:toggle:coordinates">' +
-            '<span class="set-toggle-text"><span class="set-row-title">Coordinates</span><span class="set-row-sub">Files and ranks on the board edge</span></span>' +
-            '<span class="switch" aria-checked="' + S.coordinates + '" aria-hidden="true" style="pointer-events:none"></span></button>' +
-        "</div>" +
-      "</div></div>";
-  }
 
-  function settingsPiecesHtml() {
-    const order = ["r", "n", "b", "q", "k", "b", "n", "r"];
-    const rows = PIECE_SETS.map((set) => {
+    const pieceOptions = PIECE_SETS.map((set) => {
       const sel = set.id === S.pieceSet;
-      const preview = order.map((t) => pieceSvg("w" + t, "", set.id)).join("");
-      return '<button type="button" class="piece-set-row' + (sel ? " selected" : "") + '" data-action="set-pieces" data-set-id="' + set.id + '" data-focus-key="pieces:' + set.id + '" aria-pressed="' + sel + '">' +
-        '<span class="piece-set-preview" aria-hidden="true">' + preview + "</span>" +
-        '<span class="piece-set-meta"><span class="piece-set-name">' + esc(set.name) + (sel ? " · Selected" : "") + '</span><span class="piece-set-note">' + esc(set.note) + "</span></span></button>";
+      return '<button type="button" class="piece-option' + (sel ? " is-active" : "") + '" data-action="set-pieces" data-set-id="' + set.id + '" data-focus-key="pieces:' + set.id + '" aria-pressed="' + sel + '">' +
+        '<span class="piece-preview" aria-hidden="true">' + pieceSvg("wk", "", set.id) + pieceSvg("wq", "", set.id) + pieceSvg("wn", "", set.id) + "</span>" +
+        '<span class="piece-name">' + esc(set.name) + "</span></button>";
     }).join("");
-    return flyoutHead("Piece set", true) +
-      '<div class="flyout-scroll"><div class="flyout-section">' +
-        '<p class="flyout-intro">Piece artwork is drawn as vectors and updates on the board, captured pieces and previews.</p>' +
-        '<div class="piece-set-list">' + rows + "</div>" +
-        '<p class="flyout-note">Both sets apply instantly. The choice is remembered with your other table settings.</p>' +
-      "</div></div>";
-  }
 
-  function settingsThemeHtml() {
-    const options = [
-      { id: "dark", name: "Dark", sub: "Default · low-glare charcoal", icon: "moon" },
-      { id: "light", name: "Light", sub: "Neutral paper and ink", icon: "sun" }
-    ];
-    const rows = options.map((o) => {
-      const sel = S.theme === o.id;
-      return '<button type="button" class="theme-option' + (sel ? " selected" : "") + '" data-action="set-theme" data-theme="' + o.id + '" data-focus-key="theme:' + o.id + '" aria-pressed="' + sel + '">' +
-        '<span class="theme-option-icon">' + icon(o.icon, 18) + '</span>' +
-        '<span class="theme-option-text"><span class="theme-option-title">' + o.name + '</span><span class="theme-option-sub">' + o.sub + "</span></span>" +
-        (sel ? '<span class="theme-option-check">' + icon("check", 18) + "</span>" : "") + "</button>";
-    }).join("");
-    return flyoutHead("Theme", true) +
-      '<div class="flyout-scroll"><div class="flyout-section">' +
-        '<p class="flyout-intro">Device theme changes the interface around the board. Board colors stay independent.</p>' +
-        '<div class="theme-options">' + rows + "</div>" +
-        '<p class="flyout-note">Dark is the default for C-hess. Your choice is remembered on this computer.</p>' +
-      "</div></div>";
+    return '<div class="flyout-head">' +
+        '<button type="button" class="flyout-back" data-action="settings-back" aria-label="Back" data-focus-key="flyout:back">' + icon("chevron-left", 20) + "</button>" +
+        '<h2 class="flyout-title">Settings</h2>' +
+        '<button type="button" class="flyout-close" data-action="close-settings" aria-label="Close settings">' + icon("close", 17) + "</button>" +
+      "</div>" +
+      '<div class="flyout-scroll">' +
+        '<section class="' + settingsSectionClass("theme") + '">' +
+          '<span class="section-label">Theme</span>' +
+          '<div class="segmented" role="group" aria-label="Theme">' + themeBtns + "</div>" +
+        "</section>" +
+        '<section class="' + settingsSectionClass("board") + '">' +
+          '<span class="section-label">Board</span>' +
+          '<div class="board-grid">' + swatches + "</div>" +
+        "</section>" +
+        '<section class="' + settingsSectionClass("pieces") + '">' +
+          '<span class="section-label">Pieces</span>' +
+          '<div class="piece-options" role="group" aria-label="Pieces">' + pieceOptions + "</div>" +
+        "</section>" +
+        '<section class="' + settingsSectionClass("toggles") + '">' +
+          '<div class="toggle-row"><span class="toggle-label">Sound</span>' +
+            '<button type="button" class="switch" role="switch" aria-checked="' + S.sound + '" aria-label="Sound" data-action="toggle-sound" data-focus-key="toggle:sound"></button></div>' +
+          '<div class="toggle-row"><span class="toggle-label">Coordinates</span>' +
+            '<button type="button" class="switch" role="switch" aria-checked="' + S.coordinates + '" aria-label="Coordinates" data-action="toggle-coords" data-focus-key="toggle:coordinates"></button></div>' +
+        "</section>" +
+      "</div>";
   }
 
   function renderSettings() {
     const el = $("#settings-flyout");
     if (!S.settingsOpen) { el.hidden = true; el.innerHTML = ""; return; }
     el.hidden = false;
-    let html = "";
-    if (S.settingsPage === "board") html = settingsBoardHtml();
-    else if (S.settingsPage === "pieces") html = settingsPiecesHtml();
-    else if (S.settingsPage === "theme") html = settingsThemeHtml();
-    else html = settingsHomeHtml();
-    el.innerHTML = html;
+    el.innerHTML = settingsPanelHtml();
     if (pendingFocusKey) {
       const key = pendingFocusKey;
       pendingFocusKey = null;
       const target = key === "flyout:first"
-        ? el.querySelector(".flyout-back, .set-row, .board-opt, .theme-option, .piece-set-row, .set-toggle, .flyout-close")
+        ? el.querySelector(".flyout-back, .seg-btn, .board-opt, .piece-option, .switch, .flyout-close")
         : el.querySelector('[data-focus-key="' + key + '"]');
       if (target) target.focus({ preventScroll: true });
     }
   }
 
-  /* ---------- Modal content (host, join, relay, confirmations) ---------- */
-  function sideOptionHtml(id, name, sub, kind) {
+  /* ---------- Modal content (host, join, confirmations) ---------- */
+  function sideOptionHtml(id, name, kind) {
     const sel = S.host.side === id;
-    const visual = kind === "shuffle"
-      ? '<span class="side-random-icon">' + icon("shuffle", 32) + "</span>"
-      : pieceSvg(kind);
+    const glyph = kind === "wk"
+      ? pieceSvg("wk")
+      : '<svg class="piece piece-dark" style="--fill:#171614;--stroke:#e9e7e3;--sw:2.6;--detail:#e9e7e3" viewBox="0 0 64 64" aria-hidden="true" focusable="false"><use href="#p-k"></use></svg>';
     return '<button type="button" class="side-option' + (sel ? " selected" : "") + '" role="radio" aria-checked="' + sel + '" data-action="host-side" data-side="' + id + '" data-focus-key="host-side:' + id + '"' + (S.host.step === "creating" ? " disabled" : "") + ">" +
-      visual +
-      '<span class="side-option-name">' + name + '</span><span class="side-option-sub">' + sub + "</span>" +
-      '<span class="side-check" aria-hidden="true">' + icon("check", 12) + "</span></button>";
+      glyph + "<span>" + name + "</span></button>";
   }
 
   function hostModalHtml() {
     const h = S.host;
-    const title = h.step === "waiting" ? "Room ready" : h.step === "error" ? "Relay error" : "Host a game";
+    let title = "Host a game";
     let body = "";
+    let actions = "";
     if (h.step === "side" || h.step === "creating") {
-      body = '<div class="modal-body">' +
-          '<p class="modal-lead">Pick the side you want to play. C-hess gives you a private six-character code to share with your opponent.</p>' +
-          '<div class="side-options" role="radiogroup" aria-label="Choose your side">' +
-            sideOptionHtml("white", "White", "First move", "wk") +
-            sideOptionHtml("random", "Random", "Decided on open", "shuffle") +
-            sideOptionHtml("black", "Black", "Second move", "bk") +
-          "</div>" +
-          '<p class="host-note">Random is decided when the room opens. The host\'s game is authoritative.</p>' +
-        "</div>" +
-        '<div class="modal-foot">' +
-          '<button type="button" class="btn btn-ghost" data-action="close-modal">Cancel</button>' +
-          '<button type="button" class="btn btn-primary" data-action="host-create"' + (h.step === "creating" ? " disabled" : " data-autofocus") + ">" +
-            (h.step === "creating" ? '<span class="spinner" aria-hidden="true"></span>Opening room…' : "Create room") + "</button>" +
-        "</div>";
+      const creating = h.step === "creating";
+      body = '<div class="modal-body"><div class="side-options" role="radiogroup" aria-label="Side">' +
+        sideOptionHtml("white", "White", "wk") + sideOptionHtml("black", "Black", "bk") + "</div></div>";
+      actions = '<div class="modal-actions"><button type="button" class="btn btn-secondary" data-action="close-modal"' + (creating ? " disabled" : "") + ">Cancel</button>" +
+        '<button type="button" class="btn btn-primary" data-action="host-create"' + (creating ? " disabled" : " data-autofocus") + ">" +
+        (creating ? '<span class="spinner" aria-hidden="true"></span>Opening…' : "Open room") + "</button></div>";
     } else if (h.step === "waiting") {
-      const sideText = h.side === "black" ? "You play Black" : "You play White";
-      body = '<div class="modal-body">' +
-          '<div class="room-card">' +
-            '<span class="room-label">Room code</span>' +
-            '<span class="room-code" id="room-code">' + esc(h.code) + "</span>" +
-            '<p class="room-hint">Share this code with your opponent. The game starts when they join.</p>' +
-            '<div class="room-actions"><button type="button" class="btn btn-primary" data-action="host-copy" data-autofocus>' + icon("copy", 16) + "<span>Copy code</span></button></div>" +
-          "</div>" +
-          '<div class="room-meta">' +
-            '<div class="room-meta-item"><span class="room-meta-label">Your side</span><span class="room-meta-value">' + sideText + "</span></div>" +
-            '<div class="room-meta-item"><span class="room-meta-label">Relay</span><span class="room-meta-value mono">' + esc(S.relayAddress) + "</span></div>" +
-          "</div>" +
-          '<div class="waiting-line" role="status"><span class="spinner" aria-hidden="true"></span><span>Waiting for opponent…</span></div>' +
-        "</div>" +
-        '<div class="modal-foot"><button type="button" class="btn btn-secondary" data-action="host-cancel">Cancel room</button></div>';
+      title = "Room";
+      body = '<div class="modal-body room-body"><span class="room-code" id="room-code">' + esc(h.code) + "</span>" +
+        '<div class="waiting-line" role="status"><span class="spinner" aria-hidden="true"></span><span>Waiting for opponent…</span></div></div>';
+      actions = '<div class="modal-actions"><button type="button" class="btn btn-secondary" data-action="host-cancel">Cancel</button>' +
+        '<button type="button" class="btn btn-primary" data-action="host-copy" data-autofocus>' + icon("copy", 15) + "<span>Copy</span></button></div>";
     } else {
-      body = '<div class="modal-body">' +
-          '<div class="error-panel" role="alert"><span class="error-panel-icon">' + icon("alert", 20) + "</span>" +
-            '<div class="error-panel-copy"><p class="error-panel-title">Couldn\'t reach the relay</p>' +
-            '<p class="error-panel-text">C-hess couldn\'t open room <code>' + esc(h.code) + "</code> at <code>" + esc(S.relayAddress) + "</code>. Check that the relay is running, then try again.</p></div></div>" +
-          '<div class="host-error-actions">' +
-            '<button type="button" class="btn btn-primary btn-block" data-action="host-retry" data-autofocus>' + icon("refresh", 16) + "Try again</button>" +
-            '<button type="button" class="btn btn-secondary btn-block" data-action="host-change-relay">' + icon("edit", 16) + "Change relay address</button>" +
-          "</div>" +
-        "</div>" +
-        '<div class="modal-foot"><button type="button" class="btn btn-ghost" data-action="close-modal">Cancel</button></div>';
+      title = "Relay error";
+      body = '<div class="modal-body"><p class="modal-line">Couldn\'t open the room.</p></div>';
+      actions = '<div class="modal-actions"><button type="button" class="btn btn-secondary" data-action="close-modal">Cancel</button>' +
+        '<button type="button" class="btn btn-primary" data-action="host-retry" data-autofocus>Try again</button></div>';
     }
-    return '<div class="modal-card' + (h.step === "waiting" ? "" : " mid") + '" role="dialog" aria-modal="true" aria-labelledby="modal-title">' +
-      '<div class="modal-head"><h2 class="modal-title" id="modal-title">' + title + '</h2><button type="button" class="modal-close" data-action="close-modal" aria-label="Close">' + icon("close", 18) + "</button></div>" +
-      body + "</div>";
+    return '<div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="modal-title">' +
+      '<div class="modal-head"><h2 class="modal-title" id="modal-title">' + title + "</h2></div>" + body + actions + "</div>";
+  }
+
+  function joinErrorLine(type) {
+    if (type === "full") return "Room is full.";
+    if (type === "expired") return "Room has expired.";
+    return "Room not found.";
   }
 
   function joinModalHtml() {
     const j = S.join;
+    let body = "";
+    let actions = "";
     if (j.status === "connecting") {
-      const code = j.code.join("");
-      return '<div class="modal-card mid" role="dialog" aria-modal="true" aria-labelledby="modal-title">' +
-        '<div class="modal-head"><h2 class="modal-title" id="modal-title">Join with code</h2><button type="button" class="modal-close" data-action="close-modal" aria-label="Close">' + icon("close", 18) + "</button></div>" +
-        '<div class="modal-body"><div class="connecting-box">' +
-          '<span class="spinner lg" aria-hidden="true"></span>' +
-          '<h3 class="connecting-title">Connecting to room <span class="connecting-code">' + esc(code) + "</span></h3>" +
-          '<p class="connecting-text">Asking the relay at <code class="mono">' + esc(S.relayAddress) + "</code> to pair this client with the host.</p>" +
-        "</div></div>" +
-        '<div class="modal-foot"><button type="button" class="btn btn-secondary" data-action="join-cancel">Cancel</button></div></div>';
+      body = '<div class="modal-body"><div class="connecting-box"><span class="spinner lg" aria-hidden="true"></span><p class="connecting-text">Connecting…</p></div></div>';
+      actions = '<div class="modal-actions"><button type="button" class="btn btn-secondary" data-action="join-cancel">Cancel</button></div>';
+    } else if (j.status === "error") {
+      body = '<div class="modal-body"><p class="modal-line error" role="alert">' + esc(joinErrorLine(j.errorType)) + "</p></div>";
+      actions = '<div class="modal-actions"><button type="button" class="btn btn-secondary" data-action="join-back-home">Cancel</button>' +
+        '<button type="button" class="btn btn-primary" data-action="join-try-again" data-autofocus>Try again</button></div>';
+    } else {
+      const firstEmpty = j.code.findIndex((c) => !c);
+      const focusIdx = firstEmpty >= 0 ? firstEmpty : -1;
+      const boxes = j.code.map((ch, i) => '<input class="code-input" type="text" inputmode="text" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="1" data-join-input="' + i + '" value="' + esc(ch) + '" aria-label="Room code character ' + (i + 1) + ' of 6"' + (i === focusIdx ? ' data-autofocus' : "") + ">").join("");
+      body = '<div class="modal-body"><div class="field"><span class="field-label" id="join-code-label">Room code</span>' +
+        '<div class="join-inputs" role="group" aria-labelledby="join-code-label">' + boxes + "</div>" +
+        '<p class="field-error" id="join-inline-error" role="alert" hidden></p></div></div>';
+      actions = '<div class="modal-actions"><button type="button" class="btn btn-secondary" data-action="close-modal">Cancel</button>' +
+        '<button type="button" class="btn btn-primary" data-action="join-submit"' + (firstEmpty < 0 ? " data-autofocus" : "") + ">Join</button></div>";
     }
-    if (j.status === "error") {
-      const code = j.code.join("");
-      const copy = {
-        "not-found": { title: "Room not found", text: "We couldn't find a room with code <code>" + esc(code) + "</code>. Check the six characters and try again." },
-        "full": { title: "Room is full", text: "Room <code>" + esc(code) + "</code> already has two players. Ask the host for a new room code." },
-        "expired": { title: "Room code expired", text: "Room <code>" + esc(code) + "</code> is no longer open. Ask the host to create a new room." }
-      }[j.errorType] || { title: "Couldn't join room", text: "The relay couldn't pair this client with that room. Try the code again." };
-      const boxes = j.code.map((ch, i) => '<input class="code-input" type="text" value="' + esc(ch) + '" disabled aria-label="Code character ' + (i + 1) + '">').join("");
-      return '<div class="modal-card mid" role="dialog" aria-modal="true" aria-labelledby="modal-title">' +
-        '<div class="modal-head"><h2 class="modal-title" id="modal-title">Couldn\'t join room</h2><button type="button" class="modal-close" data-action="close-modal" aria-label="Close">' + icon("close", 18) + "</button></div>" +
-        '<div class="modal-body">' +
-          '<div class="field"><span class="field-label">Room code</span><div class="join-inputs">' + boxes + "</div></div>" +
-          '<div class="error-panel" role="alert"><span class="error-panel-icon">' + icon("alert", 20) + "</span>" +
-            '<div class="error-panel-copy"><p class="error-panel-title">' + copy.title + '</p><p class="error-panel-text">' + copy.text + "</p></div></div>" +
-          '<div class="join-error-actions">' +
-            '<button type="button" class="btn btn-secondary" data-action="join-back-home">Back to Play</button>' +
-            '<button type="button" class="btn btn-primary" data-action="join-try-again" data-autofocus>Try another code</button>' +
-          "</div>" +
-        "</div></div>";
-    }
-    const firstEmpty = j.code.findIndex((c) => !c);
-    const focusIdx = firstEmpty >= 0 ? firstEmpty : -1;
-    const boxes = j.code.map((ch, i) => '<input class="code-input" type="text" inputmode="text" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="1" data-join-input="' + i + '" value="' + esc(ch) + '" aria-label="Room code character ' + (i + 1) + ' of 6"' + (i === focusIdx ? ' data-autofocus' : "") + ">").join("");
-    return '<div class="modal-card mid" role="dialog" aria-modal="true" aria-labelledby="modal-title">' +
-      '<div class="modal-head"><h2 class="modal-title" id="modal-title">Join with code</h2><button type="button" class="modal-close" data-action="close-modal" aria-label="Close">' + icon("close", 18) + "</button></div>" +
-      '<div class="modal-body">' +
-        '<p class="modal-lead">Enter the six-character code the host shared with you. Letters and numbers both work.</p>' +
-        '<div class="field"><span class="field-label" id="join-code-label">Room code</span>' +
-          '<div class="join-inputs" role="group" aria-labelledby="join-code-label">' + boxes + "</div>" +
-          '<p class="field-error" id="join-inline-error" role="alert" hidden></p>' +
-        "</div>" +
-      "</div>" +
-      '<div class="modal-foot">' +
-        '<button type="button" class="btn btn-ghost" data-action="close-modal">Cancel</button>' +
-        '<button type="button" class="btn btn-primary" data-action="join-submit"' + (firstEmpty < 0 ? " data-autofocus" : "") + ">Join table</button>" +
-      "</div></div>";
-  }
-
-  function relayModalHtml() {
-    return '<div class="modal-card mid" role="dialog" aria-modal="true" aria-labelledby="modal-title">' +
-      '<div class="modal-head"><h2 class="modal-title" id="modal-title">Relay address</h2><button type="button" class="modal-close" data-action="close-modal" aria-label="Close">' + icon("close", 18) + "</button></div>" +
-      '<div class="modal-body">' +
-        '<p class="modal-lead">Both players connect to this relay to create or join private rooms.</p>' +
-        '<div class="field"><label class="field-label" for="relay-input">Host and port</label>' +
-          '<input class="text-input mono" id="relay-input" type="text" value="' + esc(S.relayDraft) + '" placeholder="127.0.0.1:4747" autocomplete="off" spellcheck="false" aria-describedby="relay-helper relay-error" data-autofocus>' +
-          '<span class="field-helper" id="relay-helper">Default: 127.0.0.1:4747. Stored locally on this computer.</span>' +
-          '<p class="field-error" id="relay-error" role="alert"' + (S.relayError ? "" : " hidden") + ">" + (S.relayError ? icon("alert", 14) + "<span>" + esc(S.relayError) + "</span>" : "") + "</p>" +
-        "</div>" +
-      "</div>" +
-      '<div class="modal-foot"><button type="button" class="btn btn-ghost" data-action="close-modal">Cancel</button><button type="button" class="btn btn-primary" data-action="save-relay">Save address</button></div></div>';
+    return '<div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="modal-title">' +
+      '<div class="modal-head"><h2 class="modal-title" id="modal-title">Join a game</h2></div>' + body + actions + "</div>";
   }
 
   function confirmModalHtml() {
     const c = S.confirm || { kind: "leave", next: "home" };
-    let title, text, confirmLabel, cancelLabel;
-    if (c.kind === "resign") {
-      const who = G ? (G.mode === "local" ? sideName(G.engine.turn) : sideName(G.userColor)) : "";
-      title = G && G.mode === "local" ? "Resign for " + who + "?" : "Resign this game?";
-      text = "Your opponent will be awarded the win. This can't be undone.";
-      confirmLabel = "Resign";
-      cancelLabel = "Keep playing";
-    } else if (c.next === "local") {
-      title = "Start a new local table?";
-      text = "The current local game and its moves will be discarded.";
-      confirmLabel = "Start new game";
-      cancelLabel = "Stay";
-    } else if (G && G.mode === "local") {
-      title = "Leave local table?";
-      text = "The current local game and its moves will be discarded.";
-      confirmLabel = "Leave table";
-      cancelLabel = "Stay";
-    } else {
-      title = "Leave this table?";
-      text = "The game is still in progress. If you leave now, your opponent will be awarded the win.";
-      confirmLabel = "Leave table";
-      cancelLabel = "Stay";
-    }
-    return '<div class="modal-card narrow" role="dialog" aria-modal="true" aria-labelledby="modal-title">' +
-      '<div class="modal-head"><h2 class="modal-title" id="modal-title">' + esc(title) + '</h2><button type="button" class="modal-close" data-action="close-modal" aria-label="Close">' + icon("close", 18) + "</button></div>" +
-      '<div class="confirm-body"><p class="confirm-text">' + esc(text) + "</p></div>" +
-      '<div class="confirm-actions"><button type="button" class="btn btn-secondary" data-action="close-modal" data-autofocus>' + cancelLabel + '</button><button type="button" class="btn btn-danger" data-action="confirm-' + c.kind + '">' + confirmLabel + "</button></div></div>";
+    const resign = c.kind === "resign";
+    const title = resign ? "Resign?" : "Leave table?";
+    const confirmLabel = resign ? "Resign" : "Leave";
+    return '<div class="modal-card confirm" role="dialog" aria-modal="true" aria-labelledby="modal-title">' +
+      '<div class="modal-head"><h2 class="modal-title" id="modal-title">' + title + "</h2></div>" +
+      '<div class="modal-actions"><button type="button" class="btn btn-secondary" data-action="close-modal" data-autofocus>Cancel</button>' +
+      '<button type="button" class="btn btn-danger" data-action="confirm-' + c.kind + '">' + confirmLabel + "</button></div></div>";
   }
 
   function renderModal() {
     const root = $("#modal-root");
     if (!S.modal) { root.hidden = true; root.innerHTML = ""; return; }
     root.hidden = false;
-    let html = "";
-    if (S.modal === "host") html = hostModalHtml();
-    else if (S.modal === "join") html = joinModalHtml();
-    else if (S.modal === "relay") html = relayModalHtml();
-    else html = confirmModalHtml();
+    const html = S.modal === "host" ? hostModalHtml() : (S.modal === "join" ? joinModalHtml() : confirmModalHtml());
     root.innerHTML = html;
     let target = null;
     if (pendingModalFocus) {
@@ -586,39 +416,38 @@
     if (target) target.focus({ preventScroll: true });
   }
 
-  /* ---------- System overlay ---------- */
+  /* ---------- System dialogs ---------- */
   function renderSystem() {
     const root = $("#system-root");
     if (!S.system) { root.hidden = true; root.innerHTML = ""; return; }
     root.hidden = false;
     const sy = S.system;
-    let title = "", body = "", actions = "";
+    let title = "";
+    let line = "";
+    let actions = "";
     if (sy.type === "disconnected") {
       title = "Connection lost";
-      body = "C-hess can't reach the relay at <code>" + esc(S.relayAddress) + "</code>. Your clock is paused while the connection is down.";
+      line = "Can't reach the relay.";
       actions = sy.busy
-        ? '<button type="button" class="btn btn-primary" disabled><span class="spinner" aria-hidden="true"></span>Reconnecting…</button><button type="button" class="btn btn-secondary" data-action="sys-leave">Leave table</button>'
-        : '<button type="button" class="btn btn-primary" data-action="sys-reconnect" data-autofocus>' + icon("refresh", 16) + 'Reconnect</button><button type="button" class="btn btn-secondary" data-action="sys-leave">Leave table</button>';
+        ? '<button type="button" class="btn btn-primary" disabled><span class="spinner" aria-hidden="true"></span>Reconnecting…</button><button type="button" class="btn btn-secondary" data-action="sys-leave">Leave</button>'
+        : '<button type="button" class="btn btn-primary" data-action="sys-reconnect" data-autofocus>Reconnect</button><button type="button" class="btn btn-secondary" data-action="sys-leave">Leave</button>';
     } else if (sy.type === "opponent-left") {
-      title = "Opponent left the table";
-      body = "The relay lost your opponent's connection. The game is paused until they come back.";
-      actions = '<button type="button" class="btn btn-primary" data-action="sys-leave" data-autofocus>Leave table</button><button type="button" class="btn btn-secondary" data-action="sys-wait">Keep waiting</button>';
+      title = "Opponent left";
+      line = "The opponent disconnected.";
+      actions = '<button type="button" class="btn btn-primary" data-action="sys-leave" data-autofocus>Leave</button><button type="button" class="btn btn-secondary" data-action="sys-wait">Wait</button>';
     } else if (sy.type === "opponent-waiting") {
-      title = "Waiting for opponent";
-      body = "The game is paused. It resumes as soon as your opponent reconnects to the relay.";
-      actions = '<button type="button" class="btn btn-primary" data-action="sys-leave" data-autofocus>Leave table</button>';
+      title = "Opponent left";
+      line = "Still waiting for the opponent.";
+      actions = '<button type="button" class="btn btn-primary" data-action="sys-leave" data-autofocus>Leave</button>';
     } else {
       title = "Relay unreachable";
-      body = "C-hess can't reach <code>" + esc(S.relayAddress) + "</code>. Check that the relay is running, or change its address and try again.";
+      line = "Can't reach the relay.";
       actions = sy.busy
-        ? '<button type="button" class="btn btn-primary" disabled><span class="spinner" aria-hidden="true"></span>Trying again…</button>'
-        : '<button type="button" class="btn btn-primary" data-action="sys-reconnect" data-autofocus>' + icon("refresh", 16) + 'Try again</button><button type="button" class="btn btn-secondary" data-action="sys-change-relay">Change relay address</button><button type="button" class="btn btn-ghost" data-action="sys-dismiss">Cancel</button>';
+        ? '<button type="button" class="btn btn-primary" disabled><span class="spinner" aria-hidden="true"></span>Reconnecting…</button><button type="button" class="btn btn-secondary" data-action="sys-leave">Leave</button>'
+        : '<button type="button" class="btn btn-primary" data-action="sys-reconnect" data-autofocus>Reconnect</button><button type="button" class="btn btn-secondary" data-action="sys-leave">Leave</button>';
     }
-    const visual = sy.type === "opponent-waiting"
-      ? '<span class="spinner lg" aria-hidden="true"></span>'
-      : icon(sy.type === "disconnected" ? "wifi-off" : "alert", 22);
     root.innerHTML = '<div class="system-card" role="dialog" aria-modal="true" aria-labelledby="sys-title">' +
-      '<div class="system-icon">' + visual + "</div><h2 id=\"sys-title\">" + title + "</h2><p>" + body + "</p>" +
+      '<h2 class="system-title" id="sys-title">' + title + '</h2><p class="system-line">' + line + '</p>' +
       '<div class="system-actions">' + actions + "</div></div>";
     const active = document.activeElement;
     if (!root.contains(active)) {
@@ -634,16 +463,9 @@
   }
 
   /* ---------- Game model ---------- */
-  function countPieces(board) {
-    const c = { w: { p: 0, n: 0, b: 0, r: 0, q: 0, k: 0 }, b: { p: 0, n: 0, b: 0, r: 0, q: 0, k: 0 } };
-    board.forEach((p) => { if (p) c[p[0]][p[1]]++; });
-    return c;
-  }
-
   function buildGame(opts) {
     const o = opts || {};
     const engine = new ChessGame(o.fen || undefined);
-    const startCounts = countPieces(engine.board);
     const snapshots = [engine.snapshot()];
     if (o.moves && o.moves.length) {
       for (const san of o.moves) {
@@ -663,7 +485,6 @@
       roomCode: o.roomCode || null,
       engine: engine,
       snapshots: snapshots,
-      startCounts: startCounts,
       orientation: mode === "local" ? (o.orientation === "b" ? "b" : "w") : userColor,
       viewPly: o.viewPly !== undefined ? clamp(o.viewPly, 0, live) : live,
       selected: null,
@@ -680,8 +501,6 @@
       result: null,
       freeze: !!o.freeze,
       showStartHint: live === 0 && mode === "online" && o.showStartHint !== false,
-      firstMoveLeft: typeof o.firstMoveLeft === "number" ? o.firstMoveLeft : 20,
-      chatOpen: o.chatOpen !== false,
       chat: Array.isArray(o.chat) ? o.chat.slice() : [],
       cursor: 52,
       quickReplied: false
@@ -721,32 +540,26 @@
 
   function gameOverResult(base, score, winner) {
     let reason = base;
-    if (base === "Checkmate") reason = "Checkmate • " + sideName(winner) + " is victorious";
-    else if (base === "Resignation") reason = sideName(other(winner)) + " resigned • " + sideName(winner) + " is victorious";
-    else if (base === "Timeout") reason = sideName(other(winner)) + " ran out of time • " + sideName(winner) + " is victorious";
-    else if (base === "Stalemate") reason = "Stalemate • Game drawn";
-    else if (base === "Draw agreed") reason = "Draw agreed • Game drawn";
-    else if (base === "Draw claimed") reason = "Draw claimed • Draw";
-    else if (base === "Insufficient material") reason = "Insufficient material • Game drawn";
+    if (base === "Checkmate") reason = "Checkmate";
+    else if (base === "Resignation") reason = sideName(other(winner)) + " resigned";
+    else if (base === "Timeout") reason = sideName(other(winner)) + " ran out of time";
+    else if (base === "Stalemate") reason = "Stalemate";
+    else if (base === "Draw agreed") reason = "Draw agreed";
+    else if (base === "Draw claimed") reason = "Draw claimed";
+    else if (base === "Insufficient material") reason = "Insufficient material";
     return { base: base, score: score, winner: winner, reason: reason };
   }
 
-  function playerInfo(color) {
-    if (!G) return { role: sideName(color), name: "", presence: "local", isYou: false };
-    if (G.mode === "local") {
-      return { role: sideName(color), name: color === "w" ? "Player 1" : "Player 2", presence: "local", isYou: false };
-    }
-    const isYou = color === G.userColor;
-    let presence = "online";
-    if (S.system && S.system.type === "opponent-left" && !isYou) presence = "away";
-    if (S.system && S.system.type === "disconnected") presence = "away";
-    return { role: sideName(color), name: isYou ? "You" : "Opponent", presence: presence, isYou: isYou };
+  function playerName(color) {
+    if (!G) return "";
+    if (G.mode === "local") return sideName(color);
+    return color === G.userColor ? "You" : "Opponent";
   }
 
-  /* ---------- Clocks and material ---------- */
+  /* ---------- Clocks ---------- */
   function formatClock(color) {
     if (!G) return "--:--";
-    if (G.mode === "local") return "--:--";
+    if (G.mode === "local") return "∞";
     const t = Math.max(0, G.clocks[color] || 0);
     if (t < 10) {
       const tenths = Math.floor((t + 1e-6) * 10) / 10;
@@ -763,18 +576,12 @@
     return (m ? m + (m === 1 ? " minute " : " minutes ") : "") + s + (s === 1 ? " second" : " seconds");
   }
 
-  function clockMetaText(color) {
-    if (G.mode === "local") return "Casual";
-    if (G.result) return "Final";
-    return "1+0 · Bullet";
-  }
-
   function clocksPaused() {
     if (!G || S.screen !== "game" || G.mode !== "online" || G.result) return true;
     if (G.freeze) return true;
     if (S.settingsOpen) return true;
     if (S.modal === "resign" || S.modal === "leave") return true;
-    if (S.system && S.system.type !== "relay-error") return true;
+    if (S.system) return true;
     return false;
   }
 
@@ -788,75 +595,22 @@
       const timeEl = el.querySelector(".clock-time");
       const text = formatClock(color);
       if (timeEl && timeEl.textContent !== text) timeEl.textContent = text;
-      const metaEl = el.querySelector(".clock-meta");
-      const meta = clockMetaText(color);
-      if (metaEl && metaEl.textContent !== meta) metaEl.textContent = meta;
       const active = G.mode === "online" && !G.result && G.engine.turn === color;
       const low = G.mode === "online" && G.clocks[color] < 10;
       el.classList.toggle("active", active);
       el.classList.toggle("low", low);
       el.classList.toggle("local", G.mode === "local");
-      el.setAttribute("aria-label", sideName(color) + " clock, " + (G.mode === "local" ? "untimed local game" : clockSpeech(G.clocks[color])));
+      el.setAttribute("aria-label", playerName(color) + " clock, " + (G.mode === "local" ? "untimed" : clockSpeech(G.clocks[color])));
     });
-    const hint = document.getElementById("hint-strip");
-    if (hint) {
-      const pct = clamp((G.firstMoveLeft / 20) * 100, 0, 100);
-      const fill = hint.querySelector(".hint-strip-fill");
-      if (fill) fill.style.width = pct + "%";
-      const textEl = hint.querySelector(".hint-strip-text");
-      if (textEl) {
-        let label;
-        if (G.engine.turn === G.userColor) {
-          const n = Math.ceil(G.firstMoveLeft);
-          label = n > 0 ? n + " second" + (n === 1 ? "" : "s") + " to play the first move" : "Make your first move";
-        } else {
-          label = "Waiting for " + sideName(G.engine.turn) + "'s first move…";
-        }
-        if (textEl.textContent !== label) textEl.textContent = label;
-      }
-    }
-  }
-
-  function materialAtView() {
-    const empty = { w: { list: [], score: 0 }, b: { list: [], score: 0 } };
-    if (!G) return empty;
-    const snap = currentSnap();
-    const now = countPieces(snap.board);
-    const order = ["q", "r", "b", "n", "p"];
-    const capturedBy = { w: { list: [], score: 0 }, b: { list: [], score: 0 } };
-    ["w", "b"].forEach((color) => {
-      const victim = other(color);
-      order.forEach((type) => {
-        const missing = Math.max(0, (G.startCounts[victim][type] || 0) - (now[victim][type] || 0));
-        for (let i = 0; i < missing; i++) capturedBy[color].list.push(victim + type);
-        capturedBy[color].score += missing * (PIECE_VALUES[type] || 0);
-      });
-    });
-    return capturedBy;
-  }
-
-  function capturesHtml(color) {
-    const cap = materialAtView();
-    const own = cap[color];
-    const diff = own.score - cap[other(color)].score;
-    const pieces = own.list.map((code) => pieceSvg(code, "piece-capture", null, true)).join("");
-    return '<div class="captures-list" aria-label="Pieces captured by ' + sideName(color) + '">' +
-      (pieces || '<span class="captures-empty">No captures yet</span>') + "</div>" +
-      (diff > 0 ? '<span class="material-diff" title="Material advantage">+' + diff + "</span>" : "");
   }
 
   /* ---------- Game rendering ---------- */
   function renderGame() {
     if (!G) return;
-    const chatWasFocused = !!(document.activeElement && document.activeElement.id === "chat-input");
-    renderLeftPanel();
     renderBoard();
     renderRightPanel();
+    renderChatPopover();
     updateClocksUI();
-    if (chatWasFocused) {
-      const inp = $("#chat-input");
-      if (inp) { inp.focus({ preventScroll: true }); try { inp.setSelectionRange(inp.value.length, inp.value.length); } catch (err) { /* noop */ } }
-    }
   }
 
   function scrollChat() {
@@ -864,48 +618,58 @@
     if (cm) cm.scrollTop = cm.scrollHeight;
   }
 
-  function renderLeftPanel() {
-    const rail = $("#left-rail");
-    if (!rail) return;
-    if (!G) { rail.innerHTML = ""; return; }
-    const youW = G.mode === "local" ? "Player 1" : (G.userColor === "w" ? "You" : "Opponent");
-    const youB = G.mode === "local" ? "Player 2" : (G.userColor === "b" ? "You" : "Opponent");
-    const infoHtml = '<section class="info-card" aria-label="Game information">' +
-      '<div class="info-head"><span class="info-icon">' + icon(G.mode === "local" ? "local-users" : "stopwatch", 19) + "</span>" +
-        '<span class="info-titles"><span class="info-title">' + (G.mode === "local" ? "Casual • Local table" : "1+0 • Casual • Bullet") + '</span><span class="info-sub">' + (G.result ? "just now" : "right now") + "</span></span></div>" +
-      '<div class="info-players">' +
-        '<div class="info-player"><span class="info-dot w" aria-hidden="true"></span><span><strong>White</strong> · ' + youW + "</span></div>" +
-        '<div class="info-player"><span class="info-dot b" aria-hidden="true"></span><span><strong>Black</strong> · ' + youB + "</span></div>" +
+  function renderChatPopover() {
+    const el = $("#chat-popover");
+    if (!el) return;
+    const show = S.chatPopoverOpen && S.screen === "game" && G && G.mode === "online";
+    if (!show) { el.hidden = true; el.innerHTML = ""; return; }
+    const active = document.activeElement;
+    const wasInput = !!(active && active.id === "chat-input");
+    const selStart = wasInput ? active.selectionStart : null;
+    const selEnd = wasInput ? active.selectionEnd : null;
+    el.hidden = false;
+    const msgs = G.chat.map((m) =>
+      '<div class="chat-msg"><span class="chat-who">' + (m.who === "you" ? "You" : "Opponent") + '</span><span class="chat-text">' + esc(m.text) + "</span></div>"
+    ).join("");
+    el.innerHTML =
+      '<div class="chat-head"><span class="chat-title">Chat</span>' +
+        '<button type="button" class="chat-close" data-action="close-chat" aria-label="Close chat">' + icon("close", 16) + "</button></div>" +
+      '<div class="chat-messages" id="chat-messages" tabindex="0" aria-label="Chat messages">' + msgs + "</div>" +
+      '<div class="chat-quick" role="group" aria-label="Quick messages">' +
+        QUICK_CHAT.map((q) => '<button type="button" class="quick-btn" data-action="quick-chat" data-text="' + esc(q.text) + '" title="' + esc(q.text) + '">' + q.label + "</button>").join("") +
       "</div>" +
-      (G.result ? '<div class="info-result">' + esc(G.result.reason) + "</div>" : "") +
-    "</section>";
-
-    let chatHtml;
-    if (G.mode === "local") {
-      chatHtml = '<div class="chat-head"><span class="chat-title">Local table</span></div>' +
-        '<div class="chat-local"><span class="chat-local-icon">' + icon("local-users", 20) + "</span>" +
-        '<p class="chat-local-title">One board, two players.</p>' +
-        '<p class="chat-local-text">Pass the mouse or keyboard between moves. Chat and clocks are off in local games; takeback is available in the action row after the first move.</p></div>';
-    } else {
-      const msgs = G.chat.map((m) =>
-        '<div class="chat-msg ' + (m.who === "you" ? "you" : "opponent") + '"><span class="chat-who">' + (m.who === "you" ? "You" : "Opponent") + '</span><span class="chat-text">' + esc(m.text) + "</span></div>"
-      ).join("");
-      const off = !G.chatOpen;
-      chatHtml = '<div class="chat-head"><span class="chat-title">Chat room</span>' +
-          '<button type="button" class="switch" role="switch" aria-checked="' + (!off) + '" aria-label="Chat enabled" data-action="toggle-chat"></button></div>' +
-        '<div class="chat-messages" id="chat-messages" tabindex="0" aria-label="Chat messages">' +
-          (off ? '<div class="chat-off">Chat is turned off. Turn it on to send a message.</div>' : (msgs || '<div class="chat-empty">No messages yet. Use a quick message or type below.</div>')) +
-        "</div>" +
-        '<div class="chat-quick" role="group" aria-label="Quick messages">' +
-          QUICK_CHAT.map((q) => '<button type="button" class="quick-btn" data-action="quick-chat" data-text="' + esc(q.text) + '" title="' + esc(q.text) + '"' + (off ? " disabled" : "") + ">" + q.label + "</button>").join("") +
-        "</div>" +
-        '<div class="chat-input-row">' +
-          '<input type="text" class="chat-input" id="chat-input" placeholder="Type a message…" aria-label="Chat message" maxlength="160" autocomplete="off" value="' + esc(S.chatDraft) + '"' + (off ? " disabled" : "") + ">" +
-          '<button type="button" class="chat-send" data-action="send-chat" aria-label="Send message"' + (off ? " disabled" : "") + ">" + icon("send", 17) + "</button>" +
-        "</div>";
+      '<div class="chat-input-row">' +
+        '<input type="text" class="chat-input" id="chat-input" placeholder="Message" aria-label="Chat message" maxlength="160" autocomplete="off" value="' + esc(S.chatDraft) + '">' +
+        '<button type="button" class="chat-send" data-action="send-chat" aria-label="Send message">' + icon("send", 16) + "</button>" +
+      "</div>";
+    if (wasInput) {
+      const inp = $("#chat-input");
+      if (inp) {
+        inp.focus({ preventScroll: true });
+        try { inp.setSelectionRange(selStart, selEnd); } catch (err) { /* noop */ }
+      }
     }
-    rail.innerHTML = infoHtml + '<section class="chat-card" aria-label="Chat room">' + chatHtml + "</section>";
     scrollChat();
+  }
+
+  function refreshChat() {
+    if (!G || G.mode !== "online") return;
+    const active = document.activeElement;
+    const wasInput = !!(active && active.id === "chat-input");
+    const selStart = wasInput ? active.selectionStart : null;
+    const selEnd = wasInput ? active.selectionEnd : null;
+    const pop = $("#chat-popover");
+    const scrollTop = (() => { const cm = $("#chat-messages"); return cm ? cm.scrollTop : 0; })();
+    renderChatPopover();
+    const cm = $("#chat-messages");
+    if (cm) cm.scrollTop = pop && pop.hidden ? scrollTop : cm.scrollHeight;
+    if (wasInput) {
+      const inp = $("#chat-input");
+      if (inp) {
+        inp.focus({ preventScroll: true });
+        try { inp.setSelectionRange(selStart, selEnd); } catch (err) { /* noop */ }
+      }
+    }
   }
 
   function annotationSvgHtml(bottom) {
@@ -1016,7 +780,7 @@
     }
   }
 
-  /* ---------- Right panel ---------- */
+  /* ---------- Right rail ---------- */
   function moveCellHtml(san, ply) {
     const classes = ["move-cell"];
     if (ply === G.viewPly) classes.push("current");
@@ -1037,147 +801,112 @@
   }
 
   function navBtnHtml(nav, label, disabled) {
-    return '<button type="button" class="tool-btn' + (disabled ? " is-disabled" : "") + '" data-action="nav-' + nav + '" data-nav="' + nav + '" aria-label="' + label + '" title="' + label + '"' + (disabled ? ' aria-disabled="true"' : "") + ">" + icon("nav-" + nav, 18) + "</button>";
+    return '<button type="button" class="mc-btn' + (disabled ? " is-disabled" : "") + '" data-action="nav-' + nav + '" data-nav="' + nav + '" aria-label="' + label + '" title="' + label + '"' + (disabled ? ' aria-disabled="true"' : "") + ">" + icon("nav-" + nav, 18) + "</button>";
   }
 
-  function toolbarHtml(live) {
+  function moveControlsHtml(live) {
     const total = G.engine.moveHistory.length;
-    let state = "Live";
-    if (G.result) state = "Final";
-    else if (!live) state = "Preview " + G.viewPly + "/" + total;
-    else if (G.mode === "local") state = sideName(G.engine.turn) + " to move";
-    return '<div class="mp-toolbar">' +
-      '<div class="toolbar-group">' +
-        '<button type="button" class="tool-btn" data-action="flip" aria-label="Flip board" title="Flip board">' + icon("flip", 18) + "</button>" +
-        '<span class="toolbar-spacer" aria-hidden="true"></span>' +
-        navBtnHtml("first", "First move", G.viewPly <= 0) +
-        navBtnHtml("prev", "Previous move", G.viewPly <= 0) +
-        navBtnHtml("next", "Next move", G.viewPly >= total) +
-        navBtnHtml("last", "Last move", G.viewPly >= total) +
-      "</div>" +
-      '<span class="mp-state' + (!live ? " preview" : "") + '">' + (!live ? icon("info", 12) : '<span class="dot" aria-hidden="true"></span>') + state + "</span></div>";
+    const over = !!G.result;
+    let html = '<div class="move-controls">';
+    html += '<button type="button" class="mc-btn" data-action="flip" aria-label="Flip board" title="Flip board">' + icon("flip", 18) + "</button>";
+    html += navBtnHtml("first", "First move", G.viewPly <= 0);
+    html += navBtnHtml("prev", "Previous move", G.viewPly <= 0);
+    html += navBtnHtml("next", "Next move", G.viewPly >= total);
+    html += navBtnHtml("last", "Last move", G.viewPly >= total);
+    if (!over) {
+      if (G.mode === "local") {
+        const canTake = live && total > 0;
+        html += '<button type="button" class="mc-btn' + (canTake ? "" : " is-disabled") + '" data-action="takeback" aria-label="Take back" title="Take back"' + (canTake ? "" : ' aria-disabled="true"') + ">" + icon("takeback", 19) + "</button>";
+      }
+      html += '<button type="button" class="mc-btn' + (!live ? " is-disabled" : "") + '" data-action="draw" aria-label="Offer draw" title="Offer draw"' + (!live ? ' aria-disabled="true"' : "") + '><span class="half" aria-hidden="true">½</span></button>';
+      html += '<button type="button" class="mc-btn' + (!live ? " is-disabled" : "") + '" data-action="resign" aria-label="Resign" title="Resign"' + (!live ? ' aria-disabled="true"' : "") + ">" + icon("flag", 19) + "</button>";
+    }
+    html += "</div>";
+    return html;
   }
 
   function startHintHtml() {
-    const yourTurn = G.engine.turn === G.userColor;
     const yours = sideName(G.userColor);
-    const seconds = Math.ceil(G.firstMoveLeft);
-    const stripText = yourTurn
-      ? (seconds > 0 ? seconds + " second" + (seconds === 1 ? "" : "s") + " to play the first move" : "Make your first move")
-      : "Waiting for " + sideName(G.engine.turn) + "'s first move…";
-    return '<div class="start-hint">' +
-      '<div class="hint-main"><span class="hint-icon">' + icon("info", 17) + "</span>" +
-        '<div class="hint-copy"><span>You play the ' + yours + ' pieces</span><strong>' + (yourTurn ? "It's your turn!" : "Opponent moves first.") + "</strong></div></div>" +
-      '<div class="hint-strip" id="hint-strip"><span class="hint-strip-fill" style="width:' + clamp((G.firstMoveLeft / 20) * 100, 0, 100) + '%"></span><span class="hint-strip-text">' + stripText + "</span></div>" +
-      "</div>";
+    const yourTurn = G.engine.turn === G.userColor;
+    return '<div class="start-hint">You are ' + yours + " · " + (yourTurn ? "Your move" : "Opponent's move") + "</div>";
   }
 
-  function emptyMovesHtml() {
-    let title = "Make a move on the board.";
-    let text = "Click a piece or drag it to a highlighted square.";
-    if (G.promotion) {
-      title = sideName(G.promotion.color) + " to move.";
-      text = "Promotion pending — choose a piece on the board.";
-    } else if (G.mode === "local") {
-      title = sideName(G.engine.turn) + " to move.";
-      text = "Click or drag a piece. Takeback becomes available after the first move.";
-    }
-    return '<div class="empty-moves"><span class="hint-icon">' + icon("info", 17) + "</span><div><strong>" + title + "</strong><br>" + text + "</div></div>";
+  function emptyLineHtml() {
+    let text = "Promotion";
+    if (G.mode === "local") text = sideName(G.engine.turn) + " to move";
+    return '<div class="empty-line">' + text + "</div>";
   }
 
   function previewBarHtml() {
-    return '<div class="preview-bar"><span class="preview-text">Viewing move ' + G.viewPly + " of " + G.engine.moveHistory.length + '</span><button type="button" class="preview-btn" data-action="return-live">Return to live</button></div>';
+    return '<div class="preview-bar"><span class="preview-text">' + G.viewPly + " / " + G.engine.moveHistory.length + '</span><button type="button" class="preview-btn" data-action="return-live">Return to live</button></div>';
   }
 
   function resultBlockHtml(live) {
     const r = G.result;
-    let inner = "";
-    if (!live) inner += previewBarHtml();
-    inner += '<div class="result-score">' + esc(r.score) + '</div><div class="result-reason">' + esc(r.reason) + "</div>";
-    if (G.mode === "local") {
-      inner += '<div class="result-actions"><button type="button" class="btn btn-primary btn-rematch" data-action="rematch">New local game</button>' +
-        '<button type="button" class="btn btn-secondary" data-action="leave-table">Leave table</button></div>';
-    } else if (G.rematch === "received") {
-      inner += '<div class="rematch-ask"><span class="rematch-ask-title">Opponent wants a rematch</span>' +
-        '<div class="rematch-ask-actions"><button type="button" class="btn btn-secondary" data-action="rematch-decline">Decline</button><button type="button" class="btn btn-primary" data-action="rematch-accept">Accept</button></div></div>' +
-        '<div class="result-actions"><button type="button" class="btn btn-ghost result-leave" data-action="leave-table">Leave table</button></div>';
+    let inner = !live ? previewBarHtml() : "";
+    inner += '<div class="result-main"><div class="result-score">' + esc(r.score) + '</div><div class="result-reason">' + esc(r.reason) + "</div>";
+    if (G.rematch === "received") {
+      inner += '<div class="rematch-prompt">Rematch?</div><div class="rematch-row">' +
+        '<button type="button" class="btn btn-secondary" data-action="rematch-decline">Decline</button>' +
+        '<button type="button" class="btn btn-primary" data-action="rematch-accept">Accept</button></div>';
     } else {
       const waiting = G.rematch === "sent";
-      inner += '<div class="result-actions">' +
-        '<button type="button" class="btn btn-primary btn-rematch' + (waiting ? " is-disabled" : "") + '" data-action="rematch"' + (waiting ? ' aria-disabled="true"' : "") + ">" +
-          (waiting ? '<span class="spinner" aria-hidden="true"></span>Waiting for opponent' : "Rematch") + "</button>" +
-        '<button type="button" class="btn btn-secondary" data-action="new-opponent">New opponent</button>' +
-        '<button type="button" class="btn btn-ghost result-leave" data-action="leave-table">Leave table</button></div>';
+      inner += '<div class="result-actions"><button type="button" class="btn btn-primary' + (waiting ? " is-disabled" : "") + '" data-action="rematch"' + (waiting ? ' aria-disabled="true"' : "") + ">" +
+          (waiting ? '<span class="spinner" aria-hidden="true"></span>' : "") + "Rematch</button>" +
+        '<button type="button" class="btn btn-secondary" data-action="leave-table">Leave</button></div>';
     }
+    inner += "</div>";
     return '<div class="result-block">' + inner + "</div>";
   }
 
-  function claimBannerHtml() {
-    const reason = G.engine.drawClaimReason();
-    if (!reason) return "";
-    const label = reason === "threefold repetition" ? "Threefold repetition" : "Fifty-move rule";
-    return '<button type="button" class="claim-banner" data-action="claim-draw" title="Claim a draw by ' + esc(reason) + '">' +
-      '<span class="claim-half" aria-hidden="true">½</span><span>' + label + "</span><strong>Claim draw</strong></button>";
+  function claimActionHtml() {
+    if (!G.engine.canClaimDraw()) return "";
+    return '<button type="button" class="claim-btn" data-action="claim-draw" title="' + esc(G.engine.drawClaimReason() || "draw") + '">Claim draw</button>';
   }
 
-  function offerBannerHtml(kind) {
-    if (kind === "sent") {
-      return '<div class="offer-banner"><span class="offer-icon" aria-hidden="true">½</span><div class="offer-copy">' +
-        '<span class="offer-title">Draw offer sent</span><span class="offer-sub"><span class="spinner sm" aria-hidden="true"></span>Waiting for opponent to respond…</span></div></div>';
+  function offerHtml() {
+    if (G.drawOffer === "sent") {
+      return '<div class="offer-sent" role="status"><span class="spinner sm" aria-hidden="true"></span>Draw offered…</div>';
     }
-    return '<div class="offer-banner received">' +
-      '<div class="offer-top"><span class="offer-icon" aria-hidden="true">½</span><div class="offer-copy"><span class="offer-title">Opponent offers a draw</span><span class="offer-sub">Accept or decline the offer.</span></div></div>' +
-      '<div class="offer-actions"><button type="button" class="btn btn-secondary" data-action="decline-draw">Decline</button><button type="button" class="btn btn-primary" data-action="accept-draw">Accept</button></div></div>';
-  }
-
-  function actionsRowHtml() {
-    const local = G.mode === "local";
-    const canTakeback = local && G.engine.moveHistory.length > 0;
-    const takebackMuted = !canTakeback;
-    const takebackTitle = local ? (canTakeback ? "Take back last move" : "No moves to take back") : "Takeback is available in local tables only";
-    return '<div class="actions-row">' +
-      '<button type="button" class="action-btn' + (takebackMuted ? " muted" : "") + '" data-action="takeback" aria-label="Take back move' + (local ? "" : " (local tables only)") + '" title="' + takebackTitle + '"' + (!canTakeback ? ' aria-disabled="true"' : "") + ">" + icon("takeback", 21) + (!local ? '<span class="lock-dot" aria-hidden="true"></span>' : "") + "</button>" +
-      '<button type="button" class="action-btn" data-action="draw" aria-label="' + (local ? "Agree to a draw" : "Offer a draw") + '" title="' + (local ? "Agree to a draw" : "Offer a draw") + '"><span class="half" aria-hidden="true">½</span></button>' +
-      '<button type="button" class="action-btn" data-action="resign" aria-label="Resign" title="Resign">' + icon("flag", 20) + "</button>" +
-    "</div>";
+    if (G.drawOffer === "received") {
+      return '<div class="offer-banner"><span class="offer-title">Draw offered</span><div class="offer-actions">' +
+        '<button type="button" class="btn btn-secondary" data-action="decline-draw">Decline</button>' +
+        '<button type="button" class="btn btn-primary" data-action="accept-draw">Accept</button></div></div>';
+    }
+    return "";
   }
 
   function movePanelHtml(live) {
+    const total = G.engine.moveHistory.length;
     let body = "";
     let footer = "";
-    const total = G.engine.moveHistory.length;
-    if (G.result) {
-      body = resultBlockHtml(live);
-    } else if (!live) {
-      body = previewBarHtml() + movesListHtml();
-    } else if (G.showStartHint && total === 0) {
-      body = startHintHtml();
-    } else if (total === 0) {
-      body = emptyMovesHtml();
-    } else {
-      body = movesListHtml();
-    }
+    if (G.result) body = resultBlockHtml(live);
+    else if (!live) body = previewBarHtml() + movesListHtml();
+    else if (G.showStartHint && total === 0) body = startHintHtml();
+    else if (total === 0) body = emptyLineHtml();
+    else body = movesListHtml();
 
     if (!G.result && live) {
       const parts = [];
-      if (G.engine.canClaimDraw()) parts.push(claimBannerHtml());
-      if (G.pending && !(G.showStartHint && total === 0)) parts.push('<div class="status-line" role="status"><span class="spinner sm" aria-hidden="true"></span>Move sent — waiting for opponent</div>');
-      if (G.drawOffer === "sent" || G.drawOffer === "received") parts.push(offerBannerHtml(G.drawOffer));
-      else parts.push(actionsRowHtml());
-      footer = '<div class="mp-footer">' + parts.join("") + "</div>";
+      const offer = offerHtml();
+      const claim = offer ? "" : claimActionHtml();
+      if (claim) parts.push(claim);
+      if (offer) parts.push(offer);
+      if (G.pending && !(G.showStartHint && total === 0)) {
+        parts.push('<div class="status-line" role="status"><span class="spinner sm" aria-hidden="true"></span>Waiting for opponent…</div>');
+      }
+      if (parts.length) footer = '<div class="mp-footer">' + parts.join("") + "</div>";
     }
-    return '<div class="move-panel">' + toolbarHtml(live) + '<div class="mp-body">' + body + "</div>" + footer + "</div>";
-  }
-
-  function playerStripHtml(color) {
-    const p = playerInfo(color);
-    return '<div class="player-strip"><span class="presence ' + p.presence + '" aria-hidden="true"></span>' +
-      '<span class="player-role">' + p.role + '</span><span class="player-name">· ' + p.name + "</span></div>";
+    return '<div class="move-panel" role="group" aria-label="Moves">' + moveControlsHtml(live) + '<div class="mp-body">' + body + "</div>" + footer + "</div>";
   }
 
   function clockHtml(position, color) {
-    return '<div class="clock' + (G.mode === "local" ? " local" : "") + '" id="clock-' + position + '" data-color="' + color + '" aria-label="' + position + ' clock">' +
-      '<span class="clock-time">' + formatClock(color) + '</span><span class="clock-meta">' + clockMetaText(color) + "</span></div>";
+    return '<div class="clock' + (G.mode === "local" ? " local" : "") + '" id="clock-' + position + '" data-color="' + color + '"><span class="clock-time">' + formatClock(color) + "</span></div>";
+  }
+
+  function playerBlockHtml(position, color) {
+    return '<div class="player-block ' + position + '" data-color="' + color + '">' +
+      '<div class="player-name">' + esc(playerName(color)) + "</div>" + clockHtml(position, color) + "</div>";
   }
 
   function renderRightPanel() {
@@ -1185,16 +914,9 @@
     if (!rail || !G) return;
     const topColor = other(G.orientation), bottomColor = G.orientation;
     const live = isLive();
-    rail.innerHTML =
-      '<div class="rp-material top" data-captures="' + topColor + '">' + capturesHtml(topColor) + "</div>" +
-      clockHtml("top", topColor) +
-      playerStripHtml(topColor) +
-      movePanelHtml(live) +
-      playerStripHtml(bottomColor) +
-      clockHtml("bottom", bottomColor) +
-      '<div class="rp-material bottom" data-captures="' + bottomColor + '">' + capturesHtml(bottomColor) + "</div>";
+    rail.innerHTML = playerBlockHtml("top", topColor) + movePanelHtml(live) + playerBlockHtml("bottom", bottomColor);
     updateClocksUI();
-    const scroller = rail.querySelector("#moves-scroll");
+    const scroller = rail.querySelector(".moves-scroll");
     const cur = scroller ? scroller.querySelector(".move-cell.current") : null;
     if (scroller && cur && scroller.scrollHeight > scroller.clientHeight) {
       const scale = S._scale || 1;
@@ -1216,11 +938,12 @@
     gameEl.hidden = S.screen !== "game";
     if (S.screen === "home") {
       renderHome();
-      $("#left-rail").innerHTML = "";
       $("#right-rail").innerHTML = "";
       $("#board").innerHTML = "";
       const layer = $("#drag-layer");
       if (layer) layer.innerHTML = "";
+      const chat = $("#chat-popover");
+      if (chat) { chat.hidden = true; chat.innerHTML = ""; }
     } else if (G) {
       renderGame();
     }
@@ -1283,7 +1006,7 @@
     drag = null; annotDrag = null; clearDragGhost();
     G = null;
     S.screen = "home"; S.modal = null; S.confirm = null; S.system = null;
-    S.settingsOpen = false; S.settingsPage = "home"; S.showAllBoards = false;
+    S.settingsOpen = false; S.settingsPage = "home"; S.relayEditing = false; S.chatPopoverOpen = false;
     S.relayOnline = true; S.relayDraft = ""; S.relayError = ""; S.chatDraft = "";
     S.host = { step: "side", side: "white", code: DATA.ROOM_CODE, copied: false };
     S.join = { code: ["", "", "", "", "", ""], status: "entry", errorType: null, inlineError: "" };
@@ -1299,6 +1022,7 @@
     clearToast();
     drag = null; annotDrag = null; clearDragGhost();
     S.modal = null; S.confirm = null; S.system = null; S.settingsOpen = false; S.settingsPage = "home";
+    S.relayEditing = false; S.chatPopoverOpen = false;
     S.screen = "game"; S.chatDraft = ""; S.relayDraft = ""; S.relayError = "";
     lastModalFocus = null; lastModalTrigger = null; pendingFocusKey = null; pendingModalFocus = null;
     G = buildGame(Object.assign({ mode: "online" }, o));
@@ -1317,6 +1041,7 @@
     clearToast();
     drag = null; annotDrag = null; clearDragGhost();
     S.modal = null; S.confirm = null; S.system = null; S.settingsOpen = false; S.settingsPage = "home";
+    S.relayEditing = false; S.chatPopoverOpen = false;
     S.screen = "game"; S.chatDraft = ""; S.relayDraft = ""; S.relayError = "";
     S.join = { code: ["", "", "", "", "", ""], status: "entry", errorType: null, inlineError: "" };
     lastModalFocus = null; lastModalTrigger = null; pendingFocusKey = null; pendingModalFocus = null;
@@ -1458,29 +1183,13 @@
     if (G.chat.length > 80) G.chat.shift();
   }
 
-  function refreshLeftPanel() {
-    if (!G) return;
-    const active = document.activeElement;
-    const wasInput = !!(active && active.id === "chat-input");
-    const selStart = wasInput ? active.selectionStart : null;
-    const selEnd = wasInput ? active.selectionEnd : null;
-    renderLeftPanel();
-    if (wasInput) {
-      const inp = $("#chat-input");
-      if (inp) {
-        inp.focus({ preventScroll: true });
-        try { inp.setSelectionRange(selStart, selEnd); } catch (err) { /* noop */ }
-      }
-    }
-  }
-
   function sendChat(text, fromQuick) {
-    if (!G || S.screen !== "game" || G.mode !== "online" || !G.chatOpen) return;
+    if (!G || S.screen !== "game" || G.mode !== "online") return;
     const clean = String(text || "").replace(/\s+/g, " ").trim().slice(0, 160);
     if (!clean) return;
     addChat("you", clean);
     S.chatDraft = "";
-    refreshLeftPanel();
+    refreshChat();
     playSound("notify");
     if (fromQuick && !G.quickReplied) {
       G.quickReplied = true;
@@ -1489,15 +1198,14 @@
       clearTimer("reply");
       timers.reply = setTimeout(() => {
         timers.reply = null;
-        if (tok !== runToken || !G || G !== gameRef || S.screen !== "game" || G.mode !== "online" || !G.chatOpen) return;
+        if (tok !== runToken || !G || G !== gameRef || S.screen !== "game" || G.mode !== "online") return;
         let reply = "Good game!";
         if (clean === "Thank you!") reply = "You too!";
         else if (clean === "Bye!") reply = "Bye!";
         else if (clean === "Well played!") reply = "Thanks!";
         else if (clean === "Good game, gotta go!") reply = "GG, take care!";
         addChat("opponent", reply);
-        refreshLeftPanel();
-        scrollChat();
+        refreshChat();
         playSound("notify");
       }, 950);
     }
@@ -1507,6 +1215,7 @@
   function openSettings(page) {
     S.settingsOpen = true;
     S.settingsPage = page || "home";
+    S.chatPopoverOpen = false;
     pendingFocusKey = "flyout:first";
     render();
   }
@@ -1518,6 +1227,79 @@
       const gb = $("#settings-btn");
       if (gb) gb.focus({ preventScroll: true });
     }
+  }
+
+  function toggleChatPopover() {
+    if (!G || S.screen !== "game" || G.mode !== "online") return;
+    const opening = !S.chatPopoverOpen;
+    if (opening && S.settingsOpen) { S.settingsOpen = false; S.settingsPage = "home"; pendingFocusKey = null; }
+    S.chatPopoverOpen = opening;
+    render();
+    if (opening) {
+      const inp = $("#chat-input");
+      if (inp) inp.focus({ preventScroll: true });
+    } else {
+      const btn = $("#chat-btn");
+      if (btn) btn.focus({ preventScroll: true });
+    }
+  }
+  function closeChatPopover(restoreFocus) {
+    if (!S.chatPopoverOpen) return;
+    S.chatPopoverOpen = false;
+    render();
+    if (restoreFocus) {
+      const btn = $("#chat-btn");
+      if (btn) btn.focus({ preventScroll: true });
+    }
+  }
+
+  function startRelayEdit() {
+    S.relayEditing = true;
+    S.relayDraft = S.relayAddress;
+    S.relayError = "";
+    render();
+    const inp = $("#relay-input");
+    if (inp) { inp.focus({ preventScroll: true }); inp.select(); }
+  }
+  function cancelRelayEdit() {
+    S.relayEditing = false;
+    S.relayDraft = "";
+    S.relayError = "";
+    render();
+    const btn = $("#relay-edit-btn");
+    if (btn) btn.focus({ preventScroll: true });
+  }
+  function saveRelayInline() {
+    const input = $("#relay-input");
+    const value = (input ? input.value : S.relayDraft).trim();
+    let error = "";
+    if (!value) error = "Enter host:port.";
+    else {
+      const m = value.match(/^([A-Za-z0-9][A-Za-z0-9.\-]*):(\d{1,5})$/);
+      if (!m) error = "Use host:port.";
+      else {
+        const port = Number(m[2]);
+        if (!(port >= 1 && port <= 65535)) error = "Invalid port.";
+      }
+    }
+    if (error) {
+      S.relayDraft = value;
+      S.relayError = error;
+      render();
+      const inp = $("#relay-input");
+      if (inp) { inp.focus({ preventScroll: true }); inp.classList.add("invalid"); inp.setAttribute("aria-invalid", "true"); }
+      return;
+    }
+    S.relayAddress = value;
+    S.relayDraft = "";
+    S.relayError = "";
+    S.relayEditing = false;
+    S.relayOnline = true;
+    saveSettings();
+    render();
+    showToast("Relay saved.");
+    const btn = $("#relay-edit-btn");
+    if (btn) btn.focus({ preventScroll: true });
   }
 
   function openHostModal(trigger) {
@@ -1538,23 +1320,12 @@
     syncDemoTag("join-code");
     render();
   }
-  function openRelayModal(keepTrigger) {
-    if (!keepTrigger) {
-      lastModalFocus = document.activeElement;
-      const activeAction = document.activeElement && document.activeElement.dataset ? document.activeElement.dataset.action : null;
-      lastModalTrigger = activeAction || "open-relay";
-    }
-    S.modal = "relay"; S.confirm = null;
-    S.relayDraft = S.relayAddress; S.relayError = "";
-    pendingModalFocus = null;
-    render();
-  }
   function closeModal(opts) {
     if (!S.modal) return;
     const restore = !opts || opts.restoreFocus !== false;
     clearTimer("host"); clearTimer("join");
-    const wasHomeFlow = S.screen === "home" && (S.modal === "host" || S.modal === "join" || S.modal === "relay");
-    S.modal = null; S.confirm = null; S.relayDraft = ""; S.relayError = ""; S.join.inlineError = "";
+    const wasHomeFlow = S.screen === "home" && (S.modal === "host" || S.modal === "join");
+    S.modal = null; S.confirm = null; S.join.inlineError = "";
     pendingModalFocus = null;
     if (wasHomeFlow) syncDemoTag("play");
     render();
@@ -1575,7 +1346,6 @@
     S.modal = "leave"; pendingModalFocus = null;
     render();
   }
-
   function openConfirm(kind, next) {
     lastModalFocus = document.activeElement;
     lastModalTrigger = kind === "resign" ? "resign" : null;
@@ -1588,15 +1358,12 @@
   function joinInputAt(i) { return $('#modal-root [data-join-input="' + i + '"]'); }
   function hideJoinInlineError() {
     const err = $("#join-inline-error");
-    if (err) { err.hidden = true; err.innerHTML = ""; }
+    if (err) { err.hidden = true; err.textContent = ""; }
     $$("#modal-root .code-input").forEach((inp) => inp.classList.remove("invalid"));
   }
   function showJoinInlineError(text, focusFirst) {
     const err = $("#join-inline-error");
-    if (err) {
-      err.innerHTML = icon("alert", 14) + "<span>" + esc(text) + "</span>";
-      err.hidden = false;
-    }
+    if (err) { err.textContent = text; err.hidden = false; }
     const inputs = $$("#modal-root [data-join-input]");
     let firstEmpty = null;
     inputs.forEach((inp) => {
@@ -1653,12 +1420,12 @@
       S.modal = null; pendingModalFocus = null;
       startOnlineGame({
         userColor: "b", roomCode: code, fresh: true, freeze: false, showStartHint: true,
-        firstMoveLeft: 20, clocks: { w: 60, b: 60 }, chat: [{ who: "opponent", text: "Welcome — good luck!" }]
+        clocks: { w: 60, b: 60 }, chat: [{ who: "opponent", text: "Good luck." }]
       });
       S.join = { code: ["", "", "", "", "", ""], status: "entry", errorType: null, inlineError: "" };
-      showToast("Joined room " + code + ". You play Black.");
+      showToast("Joined " + code + ".");
       playSound("notify");
-      setSr("Joined room " + code + ". You play Black. White moves first.");
+      setSr("Joined " + code + ".");
       focusBoard();
       return;
     }
@@ -1671,48 +1438,6 @@
     renderModal();
   }
 
-  function saveRelayAddress() {
-    const input = $("#relay-input");
-    const value = (input ? input.value : S.relayDraft).trim();
-    let error = "";
-    if (!value) error = "Enter the relay address, for example 127.0.0.1:4747.";
-    else {
-      const m = value.match(/^([A-Za-z0-9][A-Za-z0-9.\-]*):(\d{1,5})$/);
-      if (!m) error = "Use a host and port, like 127.0.0.1:4747.";
-      else {
-        const port = Number(m[2]);
-        if (!(port >= 1 && port <= 65535)) error = "The port must be between 1 and 65535.";
-      }
-    }
-    if (error) {
-      S.relayDraft = value; S.relayError = error;
-      if (input) { input.classList.add("invalid"); input.setAttribute("aria-invalid", "true"); }
-      const errEl = $("#relay-error");
-      if (errEl) { errEl.innerHTML = icon("alert", 14) + "<span>" + esc(error) + "</span>"; errEl.hidden = false; }
-      if (input) input.focus({ preventScroll: true });
-      return;
-    }
-    S.relayAddress = value; S.relayDraft = ""; S.relayError = "";
-    S.relayOnline = true;
-    saveSettings();
-    const target = lastModalFocus, trigger = lastModalTrigger;
-    lastModalFocus = null; lastModalTrigger = null;
-    S.modal = null; pendingModalFocus = null;
-    if (S.screen === "home") syncDemoTag("play");
-    render();
-    showToast("Relay address saved.");
-    if (focusIfConnected(target)) return;
-    let again = null;
-    if (trigger) {
-      const screen = $(S.screen === "game" ? "#screen-game" : "#screen-home");
-      again = (screen && screen.querySelector('[data-action="' + trigger + '"]')) || document.querySelector('#stage [data-action="' + trigger + '"]');
-    }
-    if (!focusIfConnected(again)) {
-      const chip = $("#relay-chip");
-      if (chip) chip.focus({ preventScroll: true });
-    }
-  }
-
   /* ---------- Game actions ---------- */
   function flipBoard() {
     if (!G) return;
@@ -1721,7 +1446,7 @@
     renderGame();
     const b = $("#right-rail [data-action=\"flip\"]");
     if (b) b.focus({ preventScroll: true });
-    setSr("Board flipped. " + playerInfo(G.orientation).name + " at the bottom.");
+    setSr("Board flipped.");
   }
 
   function gotoPly(ply, navId) {
@@ -1759,16 +1484,15 @@
     const reason = G.engine.drawClaimReason();
     if (!reason) return;
     const label = reason === "threefold repetition" ? "Threefold repetition" : "Fifty-move rule";
-    finishGame({ base: "Draw claimed", score: "½–½", winner: null, reason: "Draw claimed • " + label });
+    finishGame({ base: "Draw claimed", score: "½–½", winner: null, reason: label });
     const rb = $('#right-rail [data-action="rematch"]');
     if (rb) rb.focus({ preventScroll: true });
   }
 
   function takeback() {
-    if (!G || G.result) return;
-    if (G.mode !== "local") { showToast("Takeback is only available in local tables in V1."); return; }
-    if (G.engine.moveHistory.length === 0) { showToast("No moves to take back yet."); return; }
-    if (G.viewPly !== G.engine.moveHistory.length) G.viewPly = G.engine.moveHistory.length;
+    if (!G || G.result || !isLive()) return;
+    if (G.mode !== "local") return;
+    if (G.engine.moveHistory.length === 0) return;
     G.engine.undo();
     G.snapshots.pop();
     G.viewPly = G.engine.moveHistory.length;
@@ -1793,7 +1517,7 @@
     renderGame();
     focusBoard();
     playSound("notify");
-    setSr("Draw offer sent. Waiting for opponent.");
+    setSr("Draw offered.");
     const tok = runToken;
     const gameRef = G;
     clearTimer("draw");
@@ -1802,9 +1526,9 @@
       if (tok !== runToken || !G || G !== gameRef || S.screen !== "game" || G.result || G.drawOffer !== "sent") return;
       G.drawOffer = null;
       renderGame();
-      showToast("Opponent declined the draw offer.");
+      showToast("Draw declined.");
       playSound("notify");
-      setSr("Opponent declined the draw offer.");
+      setSr("Draw declined.");
     }, 1500);
   }
 
@@ -1848,9 +1572,9 @@
     const room = G.roomCode || DATA.ROOM_CODE;
     startOnlineGame({
       userColor: nextColor, roomCode: room, fresh: true, freeze: false,
-      showStartHint: true, firstMoveLeft: 20, clocks: { w: 60, b: 60 }, chat: []
+      showStartHint: true, clocks: { w: 60, b: 60 }, chat: []
     });
-    showToast("Rematch on — colors swapped. You play " + sideName(nextColor) + ".");
+    showToast("Colors swapped.");
     playSound("notify");
     focusBoard();
   }
@@ -1885,23 +1609,6 @@
     playSound("notify");
   }
 
-  function newOpponent() {
-    runToken++;
-    clearAllTimers();
-    clearToast();
-    drag = null; annotDrag = null; clearDragGhost();
-    G = null; S.screen = "home"; S.confirm = null; S.system = null;
-    S.settingsOpen = false; S.settingsPage = "home"; S.chatDraft = "";
-    S.modal = "host";
-    S.host = { step: "side", side: "white", code: DATA.ROOM_CODE, copied: false };
-    lastModalFocus = null;
-    lastModalTrigger = null;
-    pendingFocusKey = null;
-    pendingModalFocus = '[data-focus-key="host-side:white"]';
-    syncDemoTag("host-side");
-    render();
-  }
-
   function leaveTableFromOver() {
     goHome();
     focusHomePrimary();
@@ -1928,15 +1635,21 @@
         syncDemoTag("play");
       }
       render();
-      showToast(wasDisconnected && G ? "Reconnected — game resumed." : "Relay is reachable again.");
+      showToast(wasDisconnected && G ? "Reconnected." : "Relay online.");
       playSound("notify");
       if (G && S.screen === "game") focusBoard(); else focusHomePrimary();
     }, 950);
   }
 
   function systemLeave() {
+    if (S.system && S.system.type === "relay-error" && S.screen === "home") {
+      S.system = null;
+      syncDemoTag("play");
+      render();
+      focusHomePrimary();
+      return;
+    }
     goHome();
-    showToast("Left the table.");
     focusHomePrimary();
   }
 
@@ -1948,9 +1661,6 @@
     if (clocksPaused()) { updateClocksUI(); return; }
     const turn = G.engine.turn;
     if (G.clocks[turn] > 0) G.clocks[turn] = Math.max(0, G.clocks[turn] - dt);
-    if (G.showStartHint && G.engine.moveHistory.length === 0 && G.firstMoveLeft > 0) {
-      G.firstMoveLeft = Math.max(0, G.firstMoveLeft - dt);
-    }
     updateClocksUI();
     if (G.clocks[turn] <= 0 && !G.result) {
       const loser = turn, winner = other(turn);
@@ -1981,7 +1691,7 @@
     const demoId = DATA.DEMO_ORDER.indexOf(id) >= 0 ? id : "play";
     S.demo = demoId;
     S.screen = "home"; G = null; S.modal = null; S.confirm = null; S.system = null;
-    S.settingsOpen = false; S.settingsPage = "home"; S.showAllBoards = false;
+    S.settingsOpen = false; S.settingsPage = "home"; S.relayEditing = false; S.chatPopoverOpen = false;
     S.relayOnline = true; S.relayDraft = ""; S.relayError = ""; S.chatDraft = "";
     S.host = { step: "side", side: "white", code: DATA.ROOM_CODE, copied: false };
     S.join = { code: ["", "", "", "", "", ""], status: "entry", errorType: null, inlineError: "" };
@@ -2034,7 +1744,7 @@
         break;
       case "game-start":
         S.screen = "game";
-        G = buildGame({ mode: "online", userColor: "w", roomCode: DATA.ROOM_CODE, clocks: { w: 60, b: 60 }, freeze: false, showStartHint: true, firstMoveLeft: 20 });
+        G = buildGame({ mode: "online", userColor: "w", roomCode: DATA.ROOM_CODE, clocks: { w: 60, b: 60 }, freeze: false, showStartHint: true });
         G.pending = false;
         break;
       case "game-active":
@@ -2095,6 +1805,7 @@
         break;
       case "game-chat":
         S.screen = "game";
+        S.chatPopoverOpen = true;
         G = midgameGame({ freeze: true, chat: [{ who: "you", text: "Good luck!" }, { who: "opponent", text: "Good luck to you too." }, { who: "opponent", text: "Nice opening so far." }] });
         break;
       case "settings-home":
@@ -2124,7 +1835,7 @@
       case "over-draw":
         S.screen = "game";
         G = midgameGame({ freeze: true, chat: seedChat.slice() });
-        G.result = { base: "Draw agreed", score: "½–½", winner: null, reason: "Draw agreed • Game drawn" };
+        G.result = { base: "Draw agreed", score: "½–½", winner: null, reason: "Draw agreed" };
         break;
       case "over-rematch-wait":
         S.screen = "game";
@@ -2177,14 +1888,6 @@
           focusHomePrimary();
         }
         break;
-      case "nav-local":
-        if (S.screen === "game" && G && !G.result && (G.mode === "online" || G.engine.moveHistory.length > 0)) {
-          requestLeave("local");
-        } else {
-          startLocalGame({});
-          focusBoard();
-        }
-        break;
       case "home-local":
         startLocalGame({});
         focusBoard();
@@ -2195,11 +1898,14 @@
       case "home-join":
         openJoinModal("home-join");
         break;
-      case "relay-copy":
-        copyText(S.relayAddress).then((ok) => showToast(ok ? "Relay address copied." : "Copy failed — select the address and copy it manually."));
+      case "edit-relay":
+        startRelayEdit();
         break;
-      case "open-relay":
-        openRelayModal(false);
+      case "cancel-relay":
+        cancelRelayEdit();
+        break;
+      case "save-relay":
+        saveRelayInline();
         break;
       case "toggle-sound":
         pendingFocusKey = el.dataset.focusKey || null;
@@ -2215,18 +1921,14 @@
       case "close-settings":
         closeSettings(true);
         break;
-      case "settings-back": {
-        const prev = S.settingsPage;
-        S.settingsPage = "home";
-        pendingFocusKey = (prev === "board" || prev === "pieces" || prev === "theme") ? "settings:row:" + prev : "flyout:first";
-        render();
-        break;
-      }
-      case "settings-page":
-        S.settingsPage = el.dataset.page || "home";
-        S.showAllBoards = false;
-        pendingFocusKey = "flyout:first";
-        render();
+      case "settings-back":
+        if (S.settingsPage !== "home") {
+          S.settingsPage = "home";
+          pendingFocusKey = "flyout:back";
+          render();
+        } else {
+          closeSettings(true);
+        }
         break;
       case "toggle-coords":
         pendingFocusKey = el.dataset.focusKey || null;
@@ -2241,11 +1943,6 @@
           pendingFocusKey = "board:" + S.boardTheme;
           render();
         }
-        break;
-      case "toggle-more-boards":
-        S.showAllBoards = !S.showAllBoards;
-        pendingFocusKey = "board:more";
-        render();
         break;
       case "set-pieces":
         if (el.dataset.setId && PIECE_SETS.some((p) => p.id === el.dataset.setId)) {
@@ -2270,7 +1967,7 @@
         break;
       case "host-side":
         if (S.host.step === "creating") return;
-        S.host.side = el.dataset.side || "white";
+        S.host.side = el.dataset.side === "black" ? "black" : "white";
         pendingModalFocus = '[data-focus-key="host-side:' + S.host.side + '"]';
         renderModal();
         break;
@@ -2302,19 +1999,19 @@
         if (S.host.step !== "waiting") return;
         const code = S.host.code;
         copyText(code).then((ok) => {
-          if (!ok) { showToast("Copy failed — select the code and copy it manually."); return; }
+          if (!ok) { showToast("Copy failed."); return; }
           if (S.modal !== "host" || S.host.step !== "waiting") return;
-          showToast("Room code " + code + " copied.");
+          showToast("Code copied.");
           const current = el;
           if (current && current.isConnected) {
             current.classList.add("copied");
-            current.innerHTML = icon("check", 16) + "<span>Copied!</span>";
+            current.innerHTML = icon("check", 15) + "<span>Copied</span>";
             clearTimer("copy");
             timers.copy = setTimeout(() => {
               timers.copy = null;
               if (current.isConnected) {
                 current.classList.remove("copied");
-                current.innerHTML = icon("copy", 16) + "<span>Copy code</span>";
+                current.innerHTML = icon("copy", 15) + "<span>Copy</span>";
               }
             }, 1700);
           }
@@ -2326,7 +2023,7 @@
         clearTimer("host");
         syncDemoTag("play");
         closeModal();
-        if (wasWaiting) showToast("Room " + DATA.ROOM_CODE + " closed.");
+        if (wasWaiting) showToast("Room closed.");
         break;
       }
       case "host-retry": {
@@ -2347,10 +2044,6 @@
         }, 780);
         break;
       }
-      case "host-change-relay":
-        clearTimer("host");
-        openRelayModal(true);
-        break;
       case "join-submit":
         submitJoin();
         break;
@@ -2374,9 +2067,6 @@
         break;
       case "join-back-home":
         closeModal();
-        break;
-      case "save-relay":
-        saveRelayAddress();
         break;
       case "confirm-resign":
         confirmResign();
@@ -2416,27 +2106,22 @@
         returnToLive();
         break;
       case "toggle-chat":
-        if (!G || G.mode !== "online") return;
-        G.chatOpen = !G.chatOpen;
-        renderLeftPanel();
-        scrollChat();
-        {
-          const sw = $('#left-rail [data-action="toggle-chat"]');
-          if (sw) sw.focus({ preventScroll: true });
-        }
-        setSr(G.chatOpen ? "Chat turned on." : "Chat turned off.");
+        toggleChatPopover();
+        break;
+      case "close-chat":
+        closeChatPopover(true);
         break;
       case "quick-chat":
-        if (!G || !G.chatOpen) return;
+        if (!G || G.mode !== "online") return;
         {
           const text = el.dataset.text || "";
           sendChat(text, true);
-          const match = $$("#left-rail .quick-btn").find((b) => b.dataset.text === text);
+          const match = $$("#chat-popover .quick-btn").find((b) => b.dataset.text === text);
           if (match) match.focus({ preventScroll: true });
         }
         break;
       case "send-chat":
-        if (!G || !G.chatOpen) return;
+        if (!G || G.mode !== "online") return;
         sendChat(S.chatDraft, false);
         {
           const inp = $("#chat-input");
@@ -2459,7 +2144,7 @@
         declineDraw();
         break;
       case "resign":
-        if (G && !G.result) openConfirm("resign", null);
+        if (G && !G.result && isLive()) openConfirm("resign", null);
         break;
       case "rematch":
         requestRematch();
@@ -2469,9 +2154,6 @@
         break;
       case "rematch-decline":
         declineRematch();
-        break;
-      case "new-opponent":
-        newOpponent();
         break;
       case "leave-table":
         leaveTableFromOver();
@@ -2485,17 +2167,6 @@
       case "sys-wait":
         S.system = { type: "opponent-waiting", busy: false };
         renderSystem();
-        break;
-      case "sys-change-relay":
-        S.system = null;
-        render();
-        openRelayModal(true);
-        break;
-      case "sys-dismiss":
-        S.system = null;
-        syncDemoTag("play");
-        render();
-        focusHomePrimary();
         break;
       default:
         break;
@@ -2774,13 +2445,7 @@
     const target = e.target;
     const actionEl = target && target.closest ? target.closest("[data-action]") : null;
     if (S.settingsOpen && target.closest && !target.closest("#settings-flyout") && !target.closest("#settings-btn")) {
-      const wasChat = target.id === "chat-input";
       closeSettings(false);
-      if (wasChat) {
-        const inp = $("#chat-input");
-        if (inp) { inp.focus({ preventScroll: true }); try { inp.setSelectionRange(inp.value.length, inp.value.length); } catch (err) { /* noop */ } }
-        return;
-      }
       if (!actionEl) return;
     }
     if (!actionEl) return;
@@ -2797,14 +2462,25 @@
 
   function onStageKeydown(e) {
     const t = e.target;
-    if (t && t.id === "chat-input" && e.key === "Enter") {
+    if (!t) return;
+    if (t.id === "chat-input" && e.key === "Enter") {
       e.preventDefault();
-      if (G && G.mode === "online" && G.chatOpen) {
-        const value = t.value;
-        sendChat(value, false);
+      if (G && G.mode === "online") {
+        sendChat(t.value, false);
         const inp = $("#chat-input");
         if (inp) inp.focus({ preventScroll: true });
       }
+      return;
+    }
+    if (t.id === "relay-input" && e.key === "Enter") {
+      e.preventDefault();
+      saveRelayInline();
+      return;
+    }
+    if (t.id === "relay-input" && e.key === "Escape") {
+      e.preventDefault();
+      e.stopPropagation();
+      cancelRelayEdit();
     }
   }
 
@@ -2835,10 +2511,6 @@
         e.preventDefault();
         submitJoin();
       }
-    } else if (t.id === "relay-input" && e.key === "Enter") {
-      e.preventDefault();
-      const btn = $('#modal-root [data-action="save-relay"]');
-      if (btn) btn.click();
     }
   }
 
@@ -2920,11 +2592,22 @@
         closeSettings(true);
         return;
       }
+      if (S.relayEditing) {
+        e.preventDefault();
+        cancelRelayEdit();
+        return;
+      }
       if (S.system && S.system.type === "relay-error" && !S.system.busy) {
         S.system = null;
+        syncDemoTag("play");
         render();
         focusHomePrimary();
         e.preventDefault();
+        return;
+      }
+      if (S.chatPopoverOpen) {
+        e.preventDefault();
+        closeChatPopover(true);
         return;
       }
       if (S.screen === "game" && G && G.selected !== null && !drag) {
