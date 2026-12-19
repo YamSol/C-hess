@@ -61,6 +61,9 @@ size_t online_san_count(const OnlineSession *session);
 size_t online_san_first_ply(const OnlineSession *session);
 bool online_san_at(const OnlineSession *session, size_t index, char *out, size_t cap);
 
+/* Last accepted move, when known (host only; the guest does not receive squares). */
+bool online_last_move(const OnlineSession *session, Square *from, Square *to);
+
 /* Local table actions. They validate state/turn/legality before sending anything. */
 bool online_local_play(OnlineSession *session, Move move);
 bool online_local_offer_draw(OnlineSession *session);

@@ -675,6 +675,10 @@ static bool begin_connect(OnlineSession *session, const char *host, const char *
     online_reset(session);
     (void)snprintf(session->relay_host, sizeof(session->relay_host), "%s", host);
     (void)snprintf(session->relay_port, sizeof(session->relay_port), "%s", port);
+    if (!net_init()) {
+        fail_with(session, "Could not start networking.");
+        return false;
+    }
     session->intent = intent;
     session->state = ONLINE_CONNECTING;
     session->connect_sock = net_tcp_connect_start(host, port);
@@ -945,6 +949,16 @@ bool online_san_at(const OnlineSession *session, size_t index, char *out, size_t
         return true;
     }
     return false;
+}
+
+bool online_last_move(const OnlineSession *session, Square *from, Square *to)
+{
+    if (!session || session->state != ONLINE_HOST_PLAYING || session->game.count == 0) return false;
+    Move move = session->game.plies[session->game.count].move;
+    if (!SQUARE_IS_VALID(move.from) || !SQUARE_IS_VALID(move.to)) return false;
+    if (from) *from = move.from;
+    if (to) *to = move.to;
+    return true;
 }
 
 static void host_clear_draw_flags(OnlineSession *session)
