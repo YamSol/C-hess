@@ -8,10 +8,12 @@ sage, editorial serif display type, and monospaced notation.
 ## Status
 
 The repository currently contains the build foundation, the Match Sheet menu
-shell, and a complete headless rules engine: FEN, legal move generation,
-make/unmake, Zobrist hashing, SAN, game history, checkmate/stalemate, and FIDE
-draw handling, verified with perft. The TCP protocol, relay server, and playable
-table are the next milestones. See [docs/architecture.md](docs/architecture.md).
+shell, a complete headless rules engine (FEN, legal move generation,
+make/unmake, Zobrist hashing, SAN, game history, checkmate/stalemate, FIDE draw
+handling, perft-verified), and the online transport stack: bounded binary
+protocol, non-blocking framed TCP connections, and the `chess-relay` room
+server. Wiring the online client and the playable table into the UI is the next
+milestone. See [docs/architecture.md](docs/architecture.md).
 
 ## Build
 
@@ -28,6 +30,8 @@ make run        # build debug and launch the menu shell
 make            # build debug
 make release    # build optimized
 make test       # build and run headless tests
+make relay      # build build/relay/chess-relay
+make run-relay  # build and start the relay (ARGS="--port 7777" is forwarded)
 make clean      # remove build/
 ```
 
@@ -47,9 +51,9 @@ executable directory.
 
 ```text
 src/chess/     pure C rules: position, movegen, SAN, game, no raylib, no malloc
-src/net/       non-blocking TCP transport, Winsock2 first (planned)
-src/relay/     thin room-code rendezvous and relay server (planned)
-src/protocol/  bounded frame codec shared by client and relay (planned)
+src/net/       non-blocking TCP transport and framed connections
+src/relay/     thin room-code rendezvous and relay server (`chess-relay`)
+src/protocol/  bounded frame and message codecs shared by client and relay
 src/ui/        raylib rendering, assets, layout, input polling
 src/app.c      screen and interaction state machine
 tests/         headless tests, no raylib link

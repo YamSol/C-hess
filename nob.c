@@ -11,6 +11,17 @@
 #define EXE_EXT ""
 #endif
 
+typedef enum {
+    PROFILE_DEBUG,
+    PROFILE_RELEASE,
+    PROFILE_TEST
+} BuildProfile;
+
+typedef enum {
+    LINK_RAYLIB = 1u << 0,
+    LINK_NETWORK = 1u << 1
+} LinkFlags;
+
 static const char *client_sources[] = {
     "src/main.c",
     "src/app.c",
@@ -29,6 +40,26 @@ static const char *client_inputs[] = {
     "src/ui/theme.h",
 };
 
+static const char *relay_sources[] = {
+    "src/relay/main.c",
+    "src/relay/relay.c",
+    "src/net/net.c",
+    "src/net/conn.c",
+    "src/protocol/protocol.c",
+};
+
+static const char *relay_inputs[] = {
+    "src/relay/main.c",
+    "src/relay/relay.c",
+    "src/relay/relay.h",
+    "src/net/net.c",
+    "src/net/net.h",
+    "src/net/conn.c",
+    "src/net/conn.h",
+    "src/protocol/protocol.c",
+    "src/protocol/protocol.h",
+};
+
 static const char *test_sources[] = {
     "tests/test_main.c",
     "tests/test_types.c",
@@ -36,10 +67,16 @@ static const char *test_sources[] = {
     "tests/test_perft.c",
     "tests/test_san.c",
     "tests/test_game.c",
+    "tests/test_protocol.c",
+    "tests/test_relay.c",
     "src/chess/position.c",
     "src/chess/movegen.c",
     "src/chess/san.c",
     "src/chess/game.c",
+    "src/protocol/protocol.c",
+    "src/net/net.c",
+    "src/net/conn.c",
+    "src/relay/relay.c",
 };
 
 static const char *test_inputs[] = {
@@ -50,6 +87,8 @@ static const char *test_inputs[] = {
     "tests/test_perft.c",
     "tests/test_san.c",
     "tests/test_game.c",
+    "tests/test_protocol.c",
+    "tests/test_relay.c",
     "src/chess/chess.h",
     "src/chess/types.h",
     "src/chess/position.h",
@@ -60,17 +99,19 @@ static const char *test_inputs[] = {
     "src/chess/san.c",
     "src/chess/game.h",
     "src/chess/game.c",
+    "src/protocol/protocol.h",
+    "src/protocol/protocol.c",
+    "src/net/net.h",
+    "src/net/net.c",
+    "src/net/conn.h",
+    "src/net/conn.c",
+    "src/relay/relay.h",
+    "src/relay/relay.c",
 };
-
-typedef enum {
-    PROFILE_DEBUG,
-    PROFILE_RELEASE,
-    PROFILE_TEST
-} BuildProfile;
 
 static void usage(const char *program)
 {
-    nob_log(NOB_INFO, "Usage: %s [build|run|test|release|clean|help]", program);
+    nob_log(NOB_INFO, "Usage: %s [build|run|test|release|relay|run-relay|clean|help]", program);
 }
 
 static void add_common_flags(Nob_Cmd *cmd, BuildProfile profile)
@@ -94,17 +135,19 @@ static void add_common_flags(Nob_Cmd *cmd, BuildProfile profile)
     }
 }
 
-static bool compile_sources(const char *output, const char *const *sources, size_t source_count, BuildProfile profile, bool link_raylib)
+static bool compile_sources(const char *output, const char *const *sources, size_t source_count,
+                            BuildProfile profile, unsigned link_flags)
 {
     Nob_Cmd cmd = {0};
     nob_cc(&cmd);
     add_common_flags(&cmd, profile);
-    if (link_raylib) nob_cmd_append(&cmd, "-I" RAYLIB_DIR "/include");
+    if (link_flags & LINK_RAYLIB) nob_cmd_append(&cmd, "-I" RAYLIB_DIR "/include");
     nob_cc_output(&cmd, output);
     for (size_t i = 0; i < source_count; ++i) {
         nob_cc_inputs(&cmd, sources[i]);
     }
-    if (link_raylib) {
+
+    if (link_flags & LINK_RAYLIB) {
         nob_cmd_append(&cmd, "-L" RAYLIB_DIR "/lib", "-lraylib");
 #if defined(_WIN32)
         nob_cmd_append(&cmd, "-lopengl32", "-lgdi32", "-lwinmm");
@@ -112,6 +155,13 @@ static bool compile_sources(const char *output, const char *const *sources, size
         nob_cmd_append(&cmd, "-lm", "-lpthread", "-ldl");
 #endif
     }
+
+    if (link_flags & LINK_NETWORK) {
+#if defined(_WIN32)
+        nob_cmd_append(&cmd, "-lws2_32", "-lbcrypt");
+#endif
+    }
+
     return nob_cmd_run(&cmd);
 }
 
@@ -135,12 +185,29 @@ static bool build_client(bool release)
 
     if (rebuild_is_needed) {
         BuildProfile profile = release ? PROFILE_RELEASE : PROFILE_DEBUG;
-        if (!compile_sources(output, client_sources, NOB_ARRAY_LEN(client_sources), profile, true)) return false;
+        if (!compile_sources(output, client_sources, NOB_ARRAY_LEN(client_sources), profile, LINK_RAYLIB)) return false;
     } else {
         nob_log(NOB_INFO, "%s is up-to-date", output);
     }
 
     return stage_assets(exe_dir);
+}
+
+static bool build_relay(void)
+{
+    const char *exe_dir = BUILD_DIR "relay/";
+    const char *output = nob_temp_sprintf("%schess-relay%s", exe_dir, EXE_EXT);
+    if (!nob_mkdir_if_not_exists(exe_dir)) return false;
+
+    int rebuild_is_needed = nob_needs_rebuild(output, relay_inputs, NOB_ARRAY_LEN(relay_inputs));
+    if (rebuild_is_needed < 0) return false;
+
+    if (rebuild_is_needed) {
+        if (!compile_sources(output, relay_sources, NOB_ARRAY_LEN(relay_sources), PROFILE_RELEASE, LINK_NETWORK)) return false;
+    } else {
+        nob_log(NOB_INFO, "%s is up-to-date", output);
+    }
+    return true;
 }
 
 static bool build_tests(bool run)
@@ -152,7 +219,7 @@ static bool build_tests(bool run)
     if (rebuild_is_needed < 0) return false;
 
     if (rebuild_is_needed) {
-        if (!compile_sources(output, test_sources, NOB_ARRAY_LEN(test_sources), PROFILE_TEST, false)) return false;
+        if (!compile_sources(output, test_sources, NOB_ARRAY_LEN(test_sources), PROFILE_TEST, LINK_NETWORK)) return false;
     } else {
         nob_log(NOB_INFO, "%s is up-to-date", output);
     }
@@ -164,10 +231,13 @@ static bool build_tests(bool run)
     return nob_cmd_run(&cmd);
 }
 
-static bool run_client(void)
+static bool run_program(const char *path, int argc, char **argv)
 {
     Nob_Cmd cmd = {0};
-    nob_cmd_append(&cmd, BUILD_DIR "debug/chess" EXE_EXT);
+    nob_cmd_append(&cmd, path);
+    for (int i = 0; i < argc; ++i) {
+        nob_cmd_append(&cmd, argv[i]);
+    }
     return nob_cmd_run(&cmd);
 }
 
@@ -193,10 +263,17 @@ int main(int argc, char **argv)
     }
     if (strcmp(command, "run") == 0) {
         if (!build_client(false)) return 1;
-        return run_client() ? 0 : 1;
+        return run_program(BUILD_DIR "debug/chess" EXE_EXT, argc, argv) ? 0 : 1;
     }
     if (strcmp(command, "test") == 0) {
         return build_tests(true) ? 0 : 1;
+    }
+    if (strcmp(command, "relay") == 0) {
+        return build_relay() ? 0 : 1;
+    }
+    if (strcmp(command, "run-relay") == 0) {
+        if (!build_relay()) return 1;
+        return run_program(BUILD_DIR "relay/chess-relay" EXE_EXT, argc, argv) ? 0 : 1;
     }
     if (strcmp(command, "clean") == 0) {
         if (nob_file_exists(BUILD_DIR) == 1) {

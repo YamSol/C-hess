@@ -53,5 +53,7 @@ void test_perft(void);
 void test_make_unmake(void);
 void test_san(void);
 void test_game(void);
+void test_protocol(void);
+void test_relay_loopback(void);
 
 #endif /* TEST_H */

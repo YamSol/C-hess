@@ -12,6 +12,8 @@ int main(void)
     TEST_RUN(test_make_unmake);
     TEST_RUN(test_san);
     TEST_RUN(test_game);
+    TEST_RUN(test_protocol);
+    TEST_RUN(test_relay_loopback);
     printf("%d checks, %d failures\n", test_checks, test_failures);
     return test_failures == 0 ? 0 : 1;
 }
