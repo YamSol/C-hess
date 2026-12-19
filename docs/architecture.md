@@ -187,11 +187,12 @@ MENU ──> HOST_LOBBY (show code, wait) ──> TABLE_HOST
 ## Milestones
 
 1. **Done:** build bootstrap, vendored raylib/fonts, Match Sheet menu shell.
-2. **Rules core:** types, position, FEN, attacks, legal move generation,
+2. **Done:** rules core: types, position, FEN, attacks, legal move generation,
    make/unmake, Zobrist, perft suite green. Headless only.
-3. **Game layer:** snapshots, statuses, claimable/automatic draws, SAN, tests.
-4. **Transport and protocol:** `net`, framing, message codecs, relay server and
-   loopback integration tests.
+3. **Done:** game layer: snapshots, statuses, claimable/automatic draws, SAN,
+   tests.
+4. **Next:** transport and protocol: `net`, framing, message codecs, relay
+   server and loopback integration tests.
 5. **Online client:** host/guest lobbies, request/accept flow, snapshots,
    resign/draw/rematch, disconnect handling.
 6. **Table UI:** piece sprites, legal-target marks, promotion picker, move

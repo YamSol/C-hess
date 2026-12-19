@@ -8,9 +8,10 @@ sage, editorial serif display type, and monospaced notation.
 ## Status
 
 The repository currently contains the build foundation, the Match Sheet menu
-shell, and the first rules types with a headless test harness. Legal move
-generation, the online relay, and the playable table are the next milestones.
-See [docs/architecture.md](docs/architecture.md).
+shell, and a complete headless rules engine: FEN, legal move generation,
+make/unmake, Zobrist hashing, SAN, game history, checkmate/stalemate, and FIDE
+draw handling, verified with perft. The TCP protocol, relay server, and playable
+table are the next milestones. See [docs/architecture.md](docs/architecture.md).
 
 ## Build
 
@@ -45,7 +46,7 @@ executable directory.
 ## Layout
 
 ```text
-src/chess/     pure C rules, no raylib, no heap allocation (planned)
+src/chess/     pure C rules: position, movegen, SAN, game, no raylib, no malloc
 src/net/       non-blocking TCP transport, Winsock2 first (planned)
 src/relay/     thin room-code rendezvous and relay server (planned)
 src/protocol/  bounded frame codec shared by client and relay (planned)

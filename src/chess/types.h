@@ -5,8 +5,12 @@
 #include <stddef.h>
 #include <stdint.h>
 
-/* Fixed capacities. All core buffers are caller-owned. */
-#define CHESS_MAX_MOVES 256
+/*
+ * Fixed capacities. All core buffers are caller-owned.
+ * A legal position has at most 218 legal moves; 512 leaves room for the
+ * pseudo-legal list used during filtering.
+ */
+#define CHESS_MAX_MOVES 512
 #define CHESS_MAX_PLIES 2048
 #define CHESS_FEN_CAP 128
 

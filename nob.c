@@ -31,39 +31,74 @@ static const char *client_inputs[] = {
 
 static const char *test_sources[] = {
     "tests/test_main.c",
+    "tests/test_types.c",
+    "tests/test_fen.c",
+    "tests/test_perft.c",
+    "tests/test_san.c",
+    "tests/test_game.c",
+    "src/chess/position.c",
+    "src/chess/movegen.c",
+    "src/chess/san.c",
+    "src/chess/game.c",
 };
 
 static const char *test_inputs[] = {
     "tests/test.h",
     "tests/test_main.c",
+    "tests/test_types.c",
+    "tests/test_fen.c",
+    "tests/test_perft.c",
+    "tests/test_san.c",
+    "tests/test_game.c",
     "src/chess/chess.h",
     "src/chess/types.h",
+    "src/chess/position.h",
+    "src/chess/position.c",
+    "src/chess/movegen.h",
+    "src/chess/movegen.c",
+    "src/chess/san.h",
+    "src/chess/san.c",
+    "src/chess/game.h",
+    "src/chess/game.c",
 };
+
+typedef enum {
+    PROFILE_DEBUG,
+    PROFILE_RELEASE,
+    PROFILE_TEST
+} BuildProfile;
 
 static void usage(const char *program)
 {
     nob_log(NOB_INFO, "Usage: %s [build|run|test|release|clean|help]", program);
 }
 
-static void add_common_flags(Nob_Cmd *cmd, bool release)
+static void add_common_flags(Nob_Cmd *cmd, BuildProfile profile)
 {
     nob_cmd_append(cmd,
         "-std=c11",
         "-Wall", "-Wextra", "-Wpedantic", "-Wshadow", "-Wconversion",
         "-Wstrict-prototypes", "-Wmissing-prototypes",
         "-Isrc");
-    if (release) {
+    switch (profile) {
+    case PROFILE_RELEASE:
         nob_cmd_append(cmd, "-O2", "-DNDEBUG");
-    } else {
+        break;
+    case PROFILE_TEST:
+        /* Tests are assertion-heavy and run perft; optimize them like release. */
+        nob_cmd_append(cmd, "-O2", "-g3", "-DCHESS_DEBUG");
+        break;
+    case PROFILE_DEBUG:
         nob_cmd_append(cmd, "-O0", "-g3", "-DCHESS_DEBUG");
+        break;
     }
 }
 
-static bool compile_sources(const char *output, const char *const *sources, size_t source_count, bool release, bool link_raylib)
+static bool compile_sources(const char *output, const char *const *sources, size_t source_count, BuildProfile profile, bool link_raylib)
 {
     Nob_Cmd cmd = {0};
     nob_cc(&cmd);
-    add_common_flags(&cmd, release);
+    add_common_flags(&cmd, profile);
     if (link_raylib) nob_cmd_append(&cmd, "-I" RAYLIB_DIR "/include");
     nob_cc_output(&cmd, output);
     for (size_t i = 0; i < source_count; ++i) {
@@ -99,7 +134,8 @@ static bool build_client(bool release)
     if (rebuild_is_needed < 0) return false;
 
     if (rebuild_is_needed) {
-        if (!compile_sources(output, client_sources, NOB_ARRAY_LEN(client_sources), release, true)) return false;
+        BuildProfile profile = release ? PROFILE_RELEASE : PROFILE_DEBUG;
+        if (!compile_sources(output, client_sources, NOB_ARRAY_LEN(client_sources), profile, true)) return false;
     } else {
         nob_log(NOB_INFO, "%s is up-to-date", output);
     }
@@ -116,7 +152,7 @@ static bool build_tests(bool run)
     if (rebuild_is_needed < 0) return false;
 
     if (rebuild_is_needed) {
-        if (!compile_sources(output, test_sources, NOB_ARRAY_LEN(test_sources), false, false)) return false;
+        if (!compile_sources(output, test_sources, NOB_ARRAY_LEN(test_sources), PROFILE_TEST, false)) return false;
     } else {
         nob_log(NOB_INFO, "%s is up-to-date", output);
     }
